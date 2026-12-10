@@ -1,0 +1,10 @@
+[
+  { "name": "咖啡", "unit": "杯", "price": 30 },
+  { "name": "奶茶", "unit": "杯", "price": 20 },
+  { "name": "鸡腿堡", "unit": "个", "price": 25 },
+  { "name": "电影票", "unit": "张", "price": 50 },
+  { "name": "火锅", "unit": "顿", "price": 150 },
+  { "name": "口红", "unit": "支", "price": 300 },
+  { "name": "机票", "unit": "张", "price": 800 },
+  { "name": "Switch", "unit": "台", "price": 2099 }
+]

@@ -1,0 +1,60 @@
+[package]
+name = "oxhorse-harness"
+version = "0.1.0"
+description = "牛马搭子 OxHorseHarness · 实时工资挂件"
+authors = ["OxHorseHarness"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+# `_lib` 后缀避免 Windows 上库名与可执行文件名冲突
+name = "oxhorse_harness_lib"
+crate-type = ["rlib"]
+
+# 可执行文件直接叫 OxHorseHarness.exe，和产品名、安装包保持一致
+[[bin]]
+name = "OxHorseHarness"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-dialog = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+# 本地统计库
+rusqlite = { version = "0.43", features = ["bundled"] }
+
+# 更新检查 / 网络校时（同步、轻量）
+ureq = { version = "2", default-features = false, features = ["tls"] }
+
+# 加密备份：Argon2id 派生密钥 + AES-256-GCM
+aes-gcm = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+
+# 开机自启：写 HKCU\...\Run 键
+winreg = "0.55"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+# 保留 unwind：后台线程偶发 panic 时不至于整个应用退出
+panic = "unwind"
+strip = true
+
+[profile.dev]
+# 依赖按优化档编译，缩短 Tauri 开发态的首轮编译与运行卡顿
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

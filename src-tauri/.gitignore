@@ -1,0 +1,5 @@
+# Cargo 编译产物
+/target/
+
+# Tauri 自动生成的能力 schema
+/gen/schemas

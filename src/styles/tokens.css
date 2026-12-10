@@ -1,0 +1,137 @@
+/*
+ * 设计令牌。
+ * 所有尺寸都用 rem：只要改 <html> 的 font-size，整个界面就等比缩放（设置里的"界面缩放"）。
+ * 颜色分三层：语义令牌（--text-1/--accent…）→ 主题（明/暗）→ 配色（默认/赛博朋克/暗金）。
+ */
+:root {
+  color-scheme: dark;
+
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC",
+    "Noto Sans SC", system-ui, sans-serif;
+  --font-num: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI",
+    system-ui, sans-serif;
+
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1.125rem;
+  --radius-pill: 999px;
+
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+
+  --shadow-1: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 1rem 3rem rgba(0, 0, 0, 0.45);
+
+  /* 状态色（不随配色变化，只区分明暗主题） */
+  --ok: #4ade80;
+  --info: #60a5fa;
+  --warn: #fbbf24;
+  --danger: #f87171;
+}
+
+/* ─────────────── 默认 · 暗色 ─────────────── */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-0: #141216;
+  --bg-1: #1d1a22;
+  --bg-2: #27232e;
+  --bg-3: #332e3b;
+  --line: #322d3a;
+  --line-strong: #464050;
+  --text-1: #f3efe9;
+  --text-2: #b7b0bf;
+  --text-3: #80798f;
+  --accent: #f5b942;
+  --accent-strong: #ffd873;
+  --accent-soft: rgba(245, 185, 66, 0.14);
+  --on-accent: #1b1610;
+  --amount: #f5c24b;
+  --scrim: rgba(10, 9, 12, 0.62);
+}
+
+/* ─────────────── 默认 · 浅色 ─────────────── */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-0: #f4f1ec;
+  --bg-1: #ffffff;
+  --bg-2: #f7f4ef;
+  --bg-3: #ebe6de;
+  --line: #e2ddd5;
+  --line-strong: #cfc8be;
+  --text-1: #1f1b24;
+  --text-2: #57515e;
+  --text-3: #8a8492;
+  --accent: #c98a12;
+  --accent-strong: #a8720c;
+  --accent-soft: rgba(201, 138, 18, 0.12);
+  --on-accent: #ffffff;
+  --amount: #b87a08;
+  --scrim: rgba(40, 34, 46, 0.4);
+  --ok: #16a34a;
+  --info: #2563eb;
+  --warn: #d97706;
+  --danger: #dc2626;
+  --shadow-1: 0 0.5rem 1.5rem rgba(60, 50, 40, 0.14);
+  --shadow-2: 0 1rem 3rem rgba(60, 50, 40, 0.2);
+}
+
+/* ─────────────── 配色 · 赛博朋克 ─────────────── */
+:root[data-palette="cyber"] {
+  --bg-0: #0a0f1e;
+  --bg-1: #101830;
+  --bg-2: #182342;
+  --bg-3: #22305c;
+  --line: #243459;
+  --line-strong: #34507f;
+  --text-1: #e6f3ff;
+  --text-2: #a9c0dc;
+  --text-3: #6e86a8;
+  --accent: #22d3ee;
+  --accent-strong: #67e8f9;
+  --accent-soft: rgba(34, 211, 238, 0.14);
+  --on-accent: #06222a;
+  --amount: #67e8f9;
+}
+
+/* ─────────────── 配色 · 暗金 ─────────────── */
+:root[data-palette="gold"] {
+  --bg-0: #15110c;
+  --bg-1: #221b12;
+  --bg-2: #2c2418;
+  --bg-3: #3a301f;
+  --line: #3d3120;
+  --line-strong: #57482f;
+  --text-1: #f6ebd6;
+  --text-2: #c9b99a;
+  --text-3: #95855f;
+  --accent: #e3b458;
+  --accent-strong: #f3d27a;
+  --accent-soft: rgba(227, 180, 88, 0.14);
+  --on-accent: #20180a;
+  --amount: #f3d27a;
+}
+
+/* 状态 → 颜色：元素加上 .st-<state> 后，用 var(--state) 取色 */
+.st-working {
+  --state: var(--ok);
+}
+.st-lunch {
+  --state: var(--info);
+}
+.st-overtime {
+  --state: var(--danger);
+}
+.st-rest,
+.st-off,
+.st-leave {
+  --state: var(--text-3);
+}
+.st-before,
+.st-allday {
+  --state: var(--accent);
+}
