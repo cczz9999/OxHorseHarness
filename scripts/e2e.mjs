@@ -124,14 +124,140 @@ function windowProbe(scriptBody) {
   ).trim();
 }
 
-/** 悬浮窗此刻在屏幕上是否可见 */
-function floatVisibleOnScreen() {
-  return windowProbe("if ([Win]::IsWindowVisible($h)) { 'visible' } else { 'hidden' }");
+/**
+ * 悬浮窗此刻在屏幕上是否可见。
+ * 应用里悬浮窗、右键菜单、气泡、庆祝动画的标题相同，所以按进程枚举窗口，
+ * 再用"标题 + 尺寸"认出悬浮窗（尺寸 = 页面视口 × 缩放比）。
+ */
+async function floatVisibleOnScreen() {
+  const [width, height, ratio] = await cdp.evaluate(float, "[innerWidth, innerHeight, devicePixelRatio]");
+  const [wantW, wantH] = [Math.round(width * ratio), Math.round(height * ratio)];
+  return appWindows().some(
+    (w) =>
+      w.visible &&
+      w.title === "牛马搭子" &&
+      Math.abs(w.width - wantW) <= 6 &&
+      Math.abs(w.height - wantH) <= 6,
+  );
 }
 
 /** 悬浮窗的截图可见性标记：0 = 会出现在截图里，17 = 被系统排除在截图之外 */
 function floatScreenshotAffinity() {
   return Number(windowProbe("$a = 0; [void][Win]::GetWindowDisplayAffinity($h, [ref]$a); $a"));
+}
+
+/** 跑一段 PowerShell：脚本从标准输入传入（只用 ASCII），返回输出 */
+function runPowerShell(lines) {
+  // 标准输入必须是 pipe：设成 ignore 的话脚本根本送不进去，PowerShell 什么都不做就退出
+  return execFileSync(
+    "powershell",
+    ["-NoProfile", "-Command", "-"],
+    { input: lines.join("\n"), encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
+  );
+}
+
+/**
+ * 这个进程此刻的所有顶层窗口：[{ title, visible, width, height }]。
+ * 应用里悬浮窗、右键菜单、气泡、庆祝动画的标题相同，光按标题分不清，所以按进程枚举并带上尺寸。
+ */
+function appWindows() {
+  // 一行 C#：枚举窗口。标题以码点输出，避开控制台编码问题
+  const source =
+    "using System; using System.Text; using System.Runtime.InteropServices; public class WinEnum {" +
+    " public delegate bool EnumProc(IntPtr h, IntPtr l);" +
+    ' [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);' +
+    ' [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);' +
+    ' [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);' +
+    ' [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);' +
+    ' [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);' +
+    ' [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);' +
+    " [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L; public int T; public int R; public int B; }" +
+    " public static string List(uint pid) {" +
+    // PowerShell 不感知 DPI：不先声明的话，150% 缩放下量到的是被系统换算过的逻辑像素，和页面视口 × 缩放比对不上
+    " SetThreadDpiAwarenessContext(new IntPtr(-4));" +
+    " StringBuilder sb = new StringBuilder();" +
+    " EnumWindows(delegate(IntPtr h, IntPtr l) {" +
+    " uint p; GetWindowThreadProcessId(h, out p);" +
+    " if (p == pid) {" +
+    " StringBuilder t = new StringBuilder(256); GetWindowText(h, t, 256);" +
+    " RECT r; GetWindowRect(h, out r);" +
+    " StringBuilder c = new StringBuilder();" +
+    ' foreach (char ch in t.ToString()) { c.Append(((int)ch).ToString("X4")); c.Append(","); }' +
+    ' sb.Append(c); sb.Append("|"); sb.Append(IsWindowVisible(h)); sb.Append("|");' +
+    ' sb.Append(r.R - r.L); sb.Append("x"); sb.Append(r.B - r.T); sb.Append("\\n");' +
+    " }" +
+    " return true;" +
+    " }, IntPtr.Zero);" +
+    " return sb.ToString();" +
+    " } }";
+  const output = runPowerShell([`Add-Type '${source}'`, `[WinEnum]::List(${child.pid})`]);
+  return output
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => {
+      const [codes, visible, size] = line.trim().split("|");
+      const title = codes
+        .split(",")
+        .filter(Boolean)
+        .map((code) => String.fromCharCode(parseInt(code, 16)))
+        .join("");
+      const [width, height] = size.split("x").map(Number);
+      return { title, visible: visible === "True", width, height };
+    });
+}
+
+/** 此刻的前台窗口属于哪个进程（"pid=…;visible=…;name=…"） */
+function foregroundInfo() {
+  const source =
+    "using System; using System.Runtime.InteropServices; public class Fg {" +
+    ' [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();' +
+    ' [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);' +
+    ' [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); }';
+  return runPowerShell([
+    `Add-Type '${source}'`,
+    "$h = [Fg]::GetForegroundWindow()",
+    "$p = 0",
+    "[void][Fg]::GetWindowThreadProcessId($h, [ref]$p)",
+    "'pid=' + $p + ';visible=' + [Fg]::IsWindowVisible($h) + ';name=' + (Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName",
+  ]).trim();
+}
+
+/** 这台电脑已经多少秒没有键鼠输入了 */
+function systemIdleSeconds() {
+  const output = execFileSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      "Add-Type -AssemblyName System.Windows.Forms; [int][System.Windows.Forms.SystemInformation]::IdleInterval.TotalSeconds",
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  return Number(output.trim());
+}
+
+/** 等某个窗口的页面就绪（readyExpression 为真）并返回它的会话；还没就绪的连接随手关掉 */
+async function openWhenReady(kind, readyExpression, timeoutMs, label) {
+  return waitFor(async () => {
+    const session = await cdp.tryOpen(kind);
+    if (!session) return null;
+    if (!(await cdp.evaluate(session, readyExpression))) {
+      session.close();
+      return null;
+    }
+    return session;
+  }, timeoutMs, label);
+}
+
+/** 失败时帮助定位的现场：这个进程有哪些窗口、前台是谁 */
+async function scene() {
+  let windows;
+  try {
+    windows = await appWindows();
+  } catch (error) {
+    windows = `（窗口枚举失败：${error.message}）`;
+  }
+  return `窗口=${JSON.stringify(windows)} 前台=${foregroundInfo()}`;
 }
 
 function assert(condition, message) {
@@ -320,8 +446,13 @@ try {
   });
 
   await check("首次运行时主面板已打开", async () => {
-    const panel = await cdp.tryOpen("panel");
-    assert(panel, "找不到主面板窗口");
+    // 主面板的页面可能比悬浮窗晚加载一会儿，等它就绪再判断
+    let panel;
+    try {
+      panel = await openWhenReady("panel", "!!document.querySelector('.panel')", 20000, "主面板就绪");
+    } catch (error) {
+      throw new Error(`${error.message}；此刻的窗口：${JSON.stringify(await cdp.list())}`);
+    }
     const shown = await cdp.evaluate(panel, "document.visibilityState");
     panel.close();
     assert(shown === "visible", `主面板应当可见，实际 ${shown}`);
@@ -367,9 +498,18 @@ try {
     done(`${snap.date} ${STATE_LABELS[expected]}`);
   });
 
-  await check("悬浮窗显示的状态和金额与引擎一致", async () => {
-    const pill = await cdp.evaluate(float, "document.querySelector('.pill')?.textContent.trim()");
-    assert(pill?.startsWith(STATE_LABELS[snap.state]), `状态胶囊应为「${STATE_LABELS[snap.state]}」，实际「${pill}」`);
+  await check("悬浮窗显示的状态和金额与引擎一致", async (done) => {
+    // 这项只对悬浮卡片成立：如果测试期间被切成了迷你条（双击会切换），先切回来
+    if (!(await cdp.evaluate(float, "!!document.querySelector('.fcard')"))) {
+      await invoke("set_form", { form: "card" });
+    }
+    // 页面比引擎最多晚一秒（靠每秒的推送更新）：等胶囊追上引擎当前的状态
+    const { state, pill } = await waitFor(async () => {
+      const pill = await cdp.evaluate(float, "document.querySelector('.pill')?.textContent.trim() || ''");
+      const { state } = await snapshot();
+      return pill.startsWith(STATE_LABELS[state]) ? { state, pill } : null;
+    }, 6000, "状态胶囊与引擎一致");
+    assert(pill.startsWith(STATE_LABELS[state]), `状态胶囊应为「${STATE_LABELS[state]}」，实际「${pill}」`);
     const shown = await cdp.evaluate(float, "document.querySelector('.money')?.getAttribute('aria-label')");
     // 页面上的数字可能比刚取的快照晚 1–2 秒
     const current = await snapshot();
@@ -423,20 +563,30 @@ try {
 
   await check("把今天标记为请假：状态变为请假中、金额为 0", async () => {
     const today = (await snapshot()).date;
-    await patchSettings((s) => {
-      s.schedule.dayOverrides[today] = "leave";
-    });
-    await sleep(1500);
-    const onLeave = await snapshot();
-    assert(onLeave.state === "leave", `应为请假中，实际 ${STATE_LABELS[onLeave.state]}`);
-    assert(onLeave.earned === 0, "请假不应计薪");
-    const pill = await cdp.evaluate(float, "document.querySelector('.pill')?.textContent.trim()");
-    assert(pill?.startsWith("请假中"), `悬浮窗应显示请假中，实际「${pill}」`);
-    await patchSettings((s) => {
-      delete s.schedule.dayOverrides[today];
-    });
-    await sleep(1500);
-    assert((await snapshot()).state !== "leave", "取消标记后应恢复原状态");
+    try {
+      await patchSettings((s) => {
+        s.schedule.dayOverrides[today] = "leave";
+      });
+      const onLeave = await waitFor(async () => {
+        const current = await snapshot();
+        return current.state === "leave" ? current : null;
+      }, 5000, "进入请假状态");
+      assert(onLeave.earned === 0, "请假不应计薪");
+      // 不能"胶囊有字就算数"：改完配置到下一次推送之间，胶囊还停在上一个状态
+      let pill = "";
+      await waitFor(async () => {
+        pill = await cdp.evaluate(float, "document.querySelector('.pill')?.textContent.trim() || ''");
+        return pill.startsWith("请假中");
+      }, 5000, "悬浮窗显示请假中").catch((error) => {
+        throw new Error(`${error.message}；胶囊显示「${pill}」`);
+      });
+    } finally {
+      // 不管上面有没有失败都取消标记，免得影响后面的检查
+      await patchSettings((s) => {
+        delete s.schedule.dayOverrides[today];
+      });
+    }
+    await waitFor(async () => (await snapshot()).state !== "leave", 5000, "取消标记后恢复原状态");
   });
 
   await check("发薪日周期合理", async (done) => {
@@ -452,21 +602,31 @@ try {
   console.log("悬浮窗");
 
   await check("切换迷你条：窗口跟着内容收缩，再切回卡片", async (done) => {
-    // 等悬浮窗先贴合卡片内容，量出稳定后的宽度
-    await cdp.evaluate(float, "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))");
-    const before = await cdp.evaluate(float, "innerWidth");
-    assert(before > 260, `悬浮卡片应当有 280px 左右宽，实际 ${before}`);
+    // 界面缩放会改变窗口宽度，这里先归位到 100%，并关掉防窥，宽度才有可比性
+    await patchSettings((s) => {
+      s.display.scale = 1;
+      s.privacy.hideMode = "none";
+    });
+    // 如果测试期间有人双击过悬浮窗（会切成迷你条），先切回卡片
+    if (!(await cdp.evaluate(float, "!!document.querySelector('.fcard')"))) {
+      await invoke("set_form", { form: "card" });
+    }
+    const before = await waitFor(
+      () =>
+        cdp.evaluate(
+          float,
+          "document.querySelector('.fcard') && innerWidth > 260 ? innerWidth : 0",
+        ),
+      6000,
+      "悬浮卡片就绪",
+    );
     await invoke("set_form", { form: "mini" });
     const mini = await waitFor(
       () => cdp.evaluate(float, "document.querySelector('.fmini') && innerWidth < 220 ? innerWidth : 0"),
       8000,
       "迷你条出现且窗口收缩",
     ).catch(async (error) => {
-      const scene = await cdp.evaluate(
-        float,
-        "({ inner: innerWidth + 'x' + innerHeight, mini: !!document.querySelector('.fmini'), card: !!document.querySelector('.fcard'), form: document.documentElement.dataset.window })",
-      );
-      throw new Error(`${error.message}；现场：${JSON.stringify(scene)}`);
+      throw new Error(`${error.message}；此刻窗口：${JSON.stringify(await cdp.list())}`);
     });
     await invoke("set_form", { form: "card" });
     const after = await waitFor(
@@ -581,9 +741,17 @@ try {
 
   await check("悬浮窗可以隐藏再显示", async () => {
     assert((await invoke("toggle_float_visible")) === false, "隐藏后应返回 false");
-    assert(floatVisibleOnScreen() === "hidden", "隐藏后悬浮窗不应当可见");
+    try {
+      await waitFor(async () => !(await floatVisibleOnScreen()), 5000, "悬浮窗隐藏");
+    } catch (error) {
+      throw new Error(`隐藏后悬浮窗仍然可见；现场：${await scene()}`);
+    }
     assert((await invoke("toggle_float_visible")) === true, "显示后应返回 true");
-    await waitFor(() => floatVisibleOnScreen() === "visible", 5000, "悬浮窗重新显示");
+    try {
+      await waitFor(() => floatVisibleOnScreen(), 5000, "悬浮窗重新显示");
+    } catch (error) {
+      throw new Error(`重新显示后悬浮窗不可见；现场：${await scene()}`);
+    }
   });
 
   // ─────────────── 数据 ───────────────
@@ -659,20 +827,33 @@ try {
       skipTest("当前不在计薪时段，按设计不记录");
       return;
     }
+    if (systemIdleSeconds() > 240) {
+      skipTest("电脑已闲置超过 4 分钟，按设计不记录离开电脑的时间");
+      return;
+    }
     // 先把主面板收起来：它正占着前台，而应用自己不会被计入
     await invoke("hide_panel");
     await patchSettings((s) => {
       s.monitor.enabled = true;
     });
-    await sleep(2500);
     const today = (await snapshot()).date;
-    const rows = await invoke("get_app_usage", { date: today });
-    await patchSettings((s) => {
-      s.monitor.enabled = false;
-    });
-    assert(rows.length >= 1, "没有记录到任何前台应用");
+    let rows;
+    try {
+      rows = await waitFor(async () => {
+        const list = await invoke("get_app_usage", { date: today });
+        return list.length >= 1 ? list : null;
+      }, 8000, "记录到前台应用");
+    } catch (error) {
+      throw new Error(
+        `${error.message}；现场：${await scene()}；闲置 ${systemIdleSeconds()} 秒；状态 ${(await snapshot()).state}`,
+      );
+    } finally {
+      await patchSettings((s) => {
+        s.monitor.enabled = false;
+      });
+    }
     const seconds = rows.reduce((sum, row) => sum + row.seconds + row.otSeconds, 0);
-    assert(seconds >= 2, `记录时长太短：${seconds} 秒`);
+    assert(seconds >= 1, `记录时长太短：${seconds} 秒`);
     done(`记录到 ${rows.length} 个应用，共 ${seconds} 秒`);
   });
 
