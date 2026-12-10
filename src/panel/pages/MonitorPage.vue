@@ -7,6 +7,7 @@ import type { AppCategory, AppUsage, DayRecord, ManualMode } from '../../api/typ
 import AppBtn from '../../components/ui/AppBtn.vue'
 import AppIcon from '../../components/ui/AppIcon.vue'
 import AppSegmented from '../../components/ui/AppSegmented.vue'
+import UsageRank from '../../components/UsageRank.vue'
 import { t } from '../../i18n'
 import { addDays, formatHours, formatMoney, parseDate, toDateText } from '../../lib/format'
 import { usageToCsv } from '../../lib/stats'
@@ -76,7 +77,6 @@ const trackedSeconds = computed(() =>
 )
 
 const topApps = computed(() => usage.value.slice(0, 10))
-const maxAppSeconds = computed(() => Math.max(1, ...topApps.value.map((item) => item.seconds + item.otSeconds)))
 
 const CATEGORY_ORDER: AppCategory[] = ['work', 'fish', 'neutral']
 
@@ -206,25 +206,7 @@ async function enable(): Promise<void> {
       <div class="card">
         <h3 class="card__title">{{ t('monitor.todayApps') }}</h3>
         <p class="card__desc">{{ t('monitor.todayAppsHint') }}</p>
-        <p v-if="!topApps.length" class="faint">{{ t('monitor.noData') }}</p>
-        <ul v-else class="apps">
-          <li v-for="item in topApps" :key="item.process" class="apps__row">
-            <button
-              type="button"
-              class="apps__cat"
-              :class="`apps__cat--${item.category}`"
-              :title="t('monitor.reclassify')"
-              @click="cycleCategory(item)"
-            >
-              {{ t(`monitor.cat.${item.category}`) }}
-            </button>
-            <span class="apps__name num">{{ item.process }}</span>
-            <div class="apps__track">
-              <div class="apps__fill" :class="`apps__fill--${item.category}`" :style="{ width: `${((item.seconds + item.otSeconds) / maxAppSeconds) * 100}%` }" />
-            </div>
-            <span class="apps__time num">{{ t('stats.minutes', { n: Math.round((item.seconds + item.otSeconds) / 60) }) }}</span>
-          </li>
-        </ul>
+        <UsageRank :rows="topApps" categorize @recategorize="cycleCategory" />
       </div>
 
       <div class="card">
@@ -266,16 +248,7 @@ async function enable(): Promise<void> {
         </dl>
         <p v-else class="faint">{{ t('monitor.noReport') }}</p>
 
-        <ul v-if="reportTop.length" class="apps">
-          <li v-for="item in reportTop" :key="item.process" class="apps__row">
-            <span class="apps__cat apps__cat--static" :class="`apps__cat--${item.category}`">{{ t(`monitor.cat.${item.category}`) }}</span>
-            <span class="apps__name num">{{ item.process }}</span>
-            <div class="apps__track">
-              <div class="apps__fill" :class="`apps__fill--${item.category}`" :style="{ width: `${((item.seconds + item.otSeconds) / Math.max(1, reportTotal)) * 100}%` }" />
-            </div>
-            <span class="apps__time num">{{ t('stats.minutes', { n: Math.round((item.seconds + item.otSeconds) / 60) }) }}</span>
-          </li>
-        </ul>
+        <UsageRank v-if="reportTop.length" :rows="reportTop" :total="reportTotal" />
       </div>
     </template>
   </div>
@@ -341,14 +314,12 @@ async function enable(): Promise<void> {
 }
 
 .stack__seg--work,
-.split__dot--work,
-.apps__fill--work {
+.split__dot--work {
   background: var(--ok);
 }
 
 .stack__seg--fish,
-.split__dot--fish,
-.apps__fill--fish {
+.split__dot--fish {
   background: var(--info);
 }
 
@@ -358,8 +329,7 @@ async function enable(): Promise<void> {
 }
 
 .stack__seg--neutral,
-.split__dot--neutral,
-.apps__fill--neutral {
+.split__dot--neutral {
   background: var(--text-3);
 }
 
@@ -389,80 +359,12 @@ async function enable(): Promise<void> {
 .split__value {
   margin-left: auto;
   color: var(--text-1);
+  overflow-wrap: anywhere;
 }
 
 .monitor__tip {
   margin-top: 0.5rem;
   font-size: 0.75rem;
-}
-
-.apps {
-  display: grid;
-  gap: 0.375rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8125rem;
-}
-
-.apps__row {
-  display: grid;
-  grid-template-columns: 3.75rem minmax(5rem, 9rem) 1fr 4rem;
-  align-items: center;
-  gap: 0.625rem;
-}
-
-.apps__cat {
-  padding: 0.1875rem 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--bg-0);
-  color: var(--text-2);
-  font-size: 0.6875rem;
-  transition:
-    border-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out);
-}
-
-button.apps__cat:hover {
-  border-color: var(--line-strong);
-  color: var(--text-1);
-}
-
-.apps__cat--work {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--ok) 16%, transparent);
-  color: var(--ok);
-}
-
-.apps__cat--fish {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--info) 16%, transparent);
-  color: var(--info);
-}
-
-.apps__name {
-  overflow: hidden;
-  color: var(--text-1);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.apps__track {
-  height: 0.5rem;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-2);
-}
-
-.apps__fill {
-  height: 100%;
-  border-radius: inherit;
-}
-
-.apps__time {
-  color: var(--text-2);
-  text-align: right;
 }
 
 .pager {
@@ -478,7 +380,7 @@ button.apps__cat:hover {
 
 .facts {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
   margin: 0 0 0.75rem;
 }
@@ -486,6 +388,7 @@ button.apps__cat:hover {
 .facts__item {
   display: grid;
   gap: 0.125rem;
+  min-width: 0;
   padding: 0.625rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -502,5 +405,6 @@ button.apps__cat:hover {
   color: var(--text-1);
   font-size: 1rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 </style>

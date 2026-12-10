@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { DayRecord } from '../api/types'
 import {
+  barColors,
   classifyDay,
   dailyToCsv,
   monthGrid,
@@ -115,5 +116,51 @@ describe('CSV 导出', () => {
   it('含逗号和引号的字段会被转义', () => {
     const csv = usageToCsv([{ process: 'a,b"c', seconds: 60, otSeconds: 0, category: 'fish' }])
     expect(csv).toContain('"a,b""c",摸鱼,1,0')
+  })
+})
+
+describe('排行配色', () => {
+  const names = ['code', 'chrome', 'wechat', 'excel', 'bilibili', 'explorer', 'idea', 'typora', 'feishu']
+  const colorOf = (list: string[], name: string) =>
+    barColors(list.map((process) => ({ process }))).get(name)
+
+  it('颜色下标都在循环配色范围内', () => {
+    for (const name of names) {
+      const index = colorOf(names, name)!
+      expect(index).toBeGreaterThanOrEqual(0)
+      expect(index).toBeLessThan(8)
+    }
+  })
+
+  it('排名变了颜色也不变（前提是相邻的应用没有撞色）', () => {
+    // 只留哈希互不相同的几个应用：它们谁挨着谁都不会撞色，怎么排都该是同一个颜色
+    const unique = names.filter(
+      (a, i) => i === names.findIndex((b) => colorOf([b], b) === colorOf([a], a)),
+    )
+    expect(unique.length).toBeGreaterThan(3)
+    const reversed = [...unique].reverse()
+    for (const name of unique) expect(colorOf(reversed, name)).toBe(colorOf(unique, name))
+  })
+
+  it('相邻两行不撞色', () => {
+    const indexes = names.map((name) => colorOf(names, name)!)
+    indexes.slice(1).forEach((index, i) => expect(index).not.toBe(indexes[i]))
+  })
+
+  it('行数不超过配色数时，每行的颜色都不一样', () => {
+    const short = names.slice(0, 6)
+    const indexes = new Set(short.map((name) => colorOf(short, name)))
+    expect(indexes.size).toBe(6)
+  })
+
+  it('哈希撞上时后一行会让开一个颜色', () => {
+    const pool = Array.from({ length: 60 }, (_, i) => `app${i}`)
+    const pair = pool.flatMap((a, i) =>
+      pool.slice(i + 1).filter((b) => colorOf([a], a) === colorOf([b], b)).map((b) => [a, b] as const),
+    )[0]
+    expect(pair).toBeDefined()
+    const [a, b] = pair!
+    const alone = colorOf([b], b)!
+    expect(colorOf([a, b], b)).toBe((alone + 1) % 8)
   })
 })

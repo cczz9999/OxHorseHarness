@@ -9,8 +9,16 @@ import AppIcon from '../../components/ui/AppIcon.vue'
 import AppProgress from '../../components/ui/AppProgress.vue'
 import MoneyText from '../../components/MoneyText.vue'
 import StatePill from '../../components/StatePill.vue'
+import UsageRank from '../../components/UsageRank.vue'
 import { t } from '../../i18n'
-import { addDays, formatHours, formatMoney, parseDate, toDateText } from '../../lib/format'
+import {
+  addDays,
+  formatCompactAmount,
+  formatHours,
+  formatMoney,
+  parseDate,
+  toDateText,
+} from '../../lib/format'
 import { classifyDay, dailyToCsv, monthGrid, monthRange, summarize, weekRange, type Heat } from '../../lib/stats'
 import { useFeedbackStore } from '../../stores/feedback'
 import { useLiveStore } from '../../stores/live'
@@ -53,7 +61,8 @@ const trendDays = computed(() => {
   return Array.from({ length: 31 }, (_, index) => {
     const date = toDateText(addDays(start, index))
     const record = byDate.value.get(date)
-    return { date, earned: record?.earned ?? 0, label: date.slice(8) }
+    const day = Number(date.slice(8))
+    return { date, earned: record?.earned ?? 0, label: date.slice(8), major: day === 1 || day % 5 === 0 }
   })
 })
 
@@ -132,7 +141,6 @@ watch(
 )
 
 const topApps = computed(() => apps.value.slice(0, 6))
-const maxAppSeconds = computed(() => Math.max(1, ...topApps.value.map((app) => app.seconds + app.otSeconds)))
 
 // ─────────────── 导出 ───────────────
 const exporting = ref(false)
@@ -172,6 +180,8 @@ async function exportCsv(): Promise<void> {
           :currency="salary?.currency ?? '¥'"
           :decimals="salary?.decimals ?? 2"
           :hide-mode="settings.settings?.privacy.hideMode"
+          fit
+          :min-scale="0.5"
         />
         <div class="today__sub num">
           {{ t('stats.todayTarget', { target: money(snap.dayTarget), cap: money(snap.dayCap) }) }}
@@ -248,7 +258,7 @@ async function exportCsv(): Promise<void> {
         >
           <span class="cal__day num">{{ cell.day }}</span>
           <span v-if="byDate.get(cell.date)?.earned" class="cal__amount num">
-            {{ Math.round(byDate.get(cell.date)!.earned) }}
+            {{ formatCompactAmount(byDate.get(cell.date)!.earned) }}
           </span>
         </div>
       </div>
@@ -268,21 +278,14 @@ async function exportCsv(): Promise<void> {
           <div class="bars__track">
             <div class="bars__fill" :class="{ 'bars__fill--rest': day.earned <= 0 }" :style="{ height: `${(day.earned / trendMax) * 100}%` }" />
           </div>
-          <span class="bars__label num">{{ day.label }}</span>
+          <span v-if="day.major" class="bars__label num">{{ day.label }}</span>
         </div>
       </div>
     </div>
 
     <div v-if="monitorOn" class="card">
       <h3 class="card__title">{{ t('stats.topApps') }}</h3>
-      <p v-if="!topApps.length" class="faint">{{ t('monitor.noData') }}</p>
-      <ul v-else class="apps">
-        <li v-for="app in topApps" :key="app.process" class="apps__row">
-          <span class="apps__name num">{{ app.process }}</span>
-          <div class="apps__track"><div class="apps__fill" :class="`apps__fill--${app.category}`" :style="{ width: `${((app.seconds + app.otSeconds) / maxAppSeconds) * 100}%` }" /></div>
-          <span class="apps__time num">{{ t('stats.minutes', { n: Math.round((app.seconds + app.otSeconds) / 60) }) }}</span>
-        </li>
-      </ul>
+      <UsageRank :rows="topApps" />
     </div>
   </div>
 </template>
@@ -290,6 +293,8 @@ async function exportCsv(): Promise<void> {
 <style scoped>
 .stats {
   display: grid;
+  /* 下面几块"窄了就改排版"都以它的宽度为准 */
+  container-type: inline-size;
   gap: 0.875rem;
   max-width: 52rem;
   padding: 1.25rem 1.75rem 2rem;
@@ -314,7 +319,7 @@ async function exportCsv(): Promise<void> {
 
 .today {
   display: grid;
-  grid-template-columns: 1.4fr 1fr;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   gap: 1.25rem;
   padding: 1.125rem 1.375rem;
   border: 1px solid var(--line);
@@ -324,8 +329,21 @@ async function exportCsv(): Promise<void> {
     var(--bg-1);
 }
 
+.today__main,
+.today__split {
+  min-width: 0;
+}
+
+/* 窄窗口（或者界面放大）时左右两栏上下叠放，大数字才有地方摆 */
+@container (width < 36rem) {
+  .today {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .today__amount {
   display: block;
+  max-width: 100%;
   margin: 0.5rem 0 0.125rem;
   font-size: 2.5rem;
   font-weight: 600;
@@ -334,6 +352,7 @@ async function exportCsv(): Promise<void> {
 .today__sub {
   color: var(--text-3);
   font-size: 0.8125rem;
+  overflow-wrap: anywhere;
 }
 
 .today__progress {
@@ -391,6 +410,7 @@ async function exportCsv(): Promise<void> {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
   color: var(--text-2);
 }
 
@@ -416,12 +436,17 @@ async function exportCsv(): Promise<void> {
 .split__value {
   margin-left: auto;
   color: var(--text-1);
+  overflow-wrap: anywhere;
 }
 
 .ranges {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: 0.875rem;
+}
+
+.range {
+  min-width: 0;
 }
 
 .ranges .card + .card {
@@ -433,12 +458,12 @@ async function exportCsv(): Promise<void> {
   color: var(--amount);
   font-size: 1.625rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .range__facts {
   display: grid;
-  grid-template-columns: repeat(3, auto);
-  justify-content: space-between;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   margin: 0;
 }
@@ -446,6 +471,7 @@ async function exportCsv(): Promise<void> {
 .range__facts div {
   display: grid;
   gap: 0.125rem;
+  min-width: 0;
 }
 
 .range__facts dt {
@@ -457,6 +483,7 @@ async function exportCsv(): Promise<void> {
   margin: 0;
   color: var(--text-1);
   font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .pager {
@@ -474,7 +501,7 @@ async function exportCsv(): Promise<void> {
 
 .cal {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 0.25rem;
 }
 
@@ -567,6 +594,8 @@ async function exportCsv(): Promise<void> {
 
 .bars {
   display: grid;
+  /* 日期字号跟着自己的宽度走：窄的时候跟着变小，不会比一根柱子还宽 */
+  container-type: inline-size;
   grid-template-columns: repeat(31, minmax(0, 1fr));
   gap: 0.1875rem;
   align-items: end;
@@ -603,63 +632,8 @@ async function exportCsv(): Promise<void> {
 
 .bars__label {
   color: var(--text-3);
-  font-size: 0.5625rem;
+  font-size: min(0.5625rem, 2.2cqw);
   white-space: nowrap;
 }
 
-.bars__col:nth-child(odd) .bars__label {
-  visibility: hidden;
-}
-
-.apps {
-  display: grid;
-  gap: 0.375rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.8125rem;
-}
-
-.apps__row {
-  display: grid;
-  grid-template-columns: 8rem 1fr 4rem;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.apps__name {
-  overflow: hidden;
-  color: var(--text-1);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.apps__track {
-  height: 0.5rem;
-  overflow: hidden;
-  border-radius: var(--radius-pill);
-  background: var(--bg-2);
-}
-
-.apps__fill--work {
-  background: var(--ok);
-}
-
-.apps__fill--fish {
-  background: var(--info);
-}
-
-.apps__fill--neutral {
-  background: var(--text-3);
-}
-
-.apps__fill {
-  height: 100%;
-  border-radius: inherit;
-}
-
-.apps__time {
-  color: var(--text-2);
-  text-align: right;
-}
 </style>

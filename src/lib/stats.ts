@@ -132,3 +132,38 @@ export function usageToCsv(
     ]),
   )
 }
+
+// ─────────────── 排行条形图的配色 ───────────────
+
+/** 循环配色的个数（对应样式里的 --chart-1 … --chart-8） */
+export const BAR_COLORS = 8
+
+/**
+ * 给排行的每一行定一个颜色下标（从 0 起），返回"应用名 → 下标"。
+ * 以应用名的哈希为底，排名变了颜色也基本不动。撞色时往后顺延：
+ * 行数不超过配色数时每个应用都分到不同的颜色，更多之后只保证相邻两行不同。
+ */
+export function barColors(rows: { process: string }[]): Map<string, number> {
+  const colors = new Map<string, number>()
+  // 是否要求整份排行里颜色都不重复
+  const distinct = rows.length <= BAR_COLORS
+  const used = new Set<number>()
+  let previous = -1
+  for (const { process } of rows) {
+    if (colors.has(process)) continue
+    let index = hash(process) % BAR_COLORS
+    for (let step = 0; step < BAR_COLORS && (distinct ? used.has(index) : index === previous); step += 1) {
+      index = (index + 1) % BAR_COLORS
+    }
+    colors.set(process, index)
+    used.add(index)
+    previous = index
+  }
+  return colors
+}
+
+function hash(text: string): number {
+  let value = 0
+  for (const ch of text) value = (value * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
+  return value
+}
