@@ -170,6 +170,21 @@ pnpm tauri build
 pnpm e2e          # 运行前请先退出已经在运行的牛马搭子
 ```
 
+### 在浏览器里调界面
+
+不开桌面壳也能预览各个窗口（数据是写死的假数据）：
+
+```powershell
+pnpm dev
+```
+
+打开 `http://localhost:1420/?win=panel`。`win` 可以是 `float`（悬浮窗）、`menu`、`flex`、`toast`、`celebrate`；
+悬浮窗还能用 `state=working|lunch|overtime|off|rest|leave|before|allday`、`form=mini`、`hide=mask|emoji|blur` 切换状态。
+
+改布局时加上 `&stress=1`：数据换成极端值（最长的名称、最大的金额、6 位小数），并开启溢出自检——
+内容伸出盒子、被裁掉的地方会画上红框，明细打印在控制台，也放在 `window.__oxhorseOverflow` 里；
+`window.__oxhorseWhy(元素)` 能查出是哪个下级把一块区域撑宽的。只想开自检、不改数据，用 `&audit=1`。
+
 ### 目录结构
 
 ```

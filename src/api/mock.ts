@@ -3,6 +3,8 @@
  *
  * 只为在浏览器里调界面：用固定数字模拟各种状态，不实现任何计薪逻辑。
  * 通过 URL 参数切换预览状态：?win=float&state=overtime&form=mini
+ * 再加 &stress=1 换成极端数据（超长名称、超长数字），用来检查界面会不会被撑破；
+ * &audit=1 只开启溢出自检（数据照常），两者可以叠加。
  */
 import { defaultSettings } from './defaults'
 import type {
@@ -25,11 +27,55 @@ const stateParam = (params.get('state') as PreviewState | null) ?? 'working'
 const formParam = params.get('form')
 const hideParam = params.get('hide') as HideMode | null
 
+const stress = params.get('stress') === '1'
+/** 是否开启溢出自检 */
+const audit = stress || params.get('audit') === '1'
+const LONG_APP = 'a-very-long-application-process-name-without-extension'
+const LONG_QUOTE =
+  '这是一条特别特别特别特别特别特别特别特别特别长的自定义语录，用来看悬浮窗上的语录会不会把卡片撑破。'
+
 let settings = defaultSettings()
 if (formParam === 'mini' || formParam === 'card') settings.display.form = formParam
 if (hideParam) settings.privacy.hideMode = hideParam
+if (stress) {
+  // 都取界面允许的最大值：金额、小数位、货币符号、名称长度，以及最小的单价
+  Object.assign(settings.salary, { amount: 100000000, currency: '人民币', decimals: 6 })
+  settings.display.showItems = {
+    date: true,
+    time: true,
+    lunar: true,
+    rate: true,
+    countdown: true,
+    progress: true,
+    monthTotal: true,
+    periodTotal: true,
+    payday: true,
+    quote: true,
+    equivalents: true,
+    wish: true,
+    character: true,
+  }
+  settings.monitor = {
+    enabled: true,
+    fishApps: ['bilibili', LONG_APP],
+    workApps: ['code'],
+    manual: 'auto',
+  }
+  settings.wish.equivalents.unshift({ name: '名字特别特别长的等价物品', unit: '超大杯装', price: 0.01 })
+  settings.wish.items = [
+    {
+      id: 'stress-1',
+      name: '攒钱换一台顶配笔记本电脑、机械键盘、新手机，然后请年假去旅行吃大餐'.padEnd(40, '！'),
+      price: 100000000,
+      basis: 'month',
+    },
+    { id: 'stress-2', name: '短愿望', price: 0.5, basis: 'today' },
+  ]
+}
 
-const DAILY = 10000 / 23
+const DAILY = stress ? 100000000 / 23 : 10000 / 23
+/** 本月在今天之前已经赚到的 */
+const MONTH_BEFORE = stress ? DAILY * 22 : 2608.7
 const PLANNED = 28800
 const PER_SECOND = DAILY / PLANNED
 const started = Date.now()
@@ -140,8 +186,8 @@ function snapshot(): Snapshot {
     progress: stateParam === 'allday' ? work / 86400 : Math.min(1, work / PLANNED),
     countdown,
     schedule: { start: '09:00', end: '18:00', lunch: '12:00-13:00' },
-    monthEarned: 2608.7 + earned,
-    monthExpected: 10000,
+    monthEarned: MONTH_BEFORE + earned,
+    monthExpected: DAILY * 23,
     periodEarned: 434.78 + earned,
     periodExpected: 10000,
     periodStart: dateText(new Date(now.getTime() - 86400 * 1000)),
@@ -150,7 +196,7 @@ function snapshot(): Snapshot {
     nextPayday: dateText(new Date(now.getTime() + 86400 * 1000)),
     daysToPayday: 1,
     isPayday: false,
-    quote: ['上一天班，就离辞职近一天。', '钱是赚不完的，但可以被慢慢花完。', '每敲一行代码，就有一枚硬币落入口袋。'][
+    quote: (stress ? [LONG_QUOTE] : ['上一天班，就离辞职近一天。', '钱是赚不完的，但可以被慢慢花完。', '每敲一行代码，就有一枚硬币落入口袋。'])[
       Math.floor(now.getMinutes() / 10) % 3
     ],
     equivalents: settings.wish.equivalents.map((e) => ({
@@ -163,8 +209,8 @@ function snapshot(): Snapshot {
       name: w.name,
       price: w.price,
       basis: w.basis,
-      earned: w.basis === 'today' ? earned : 2608.7 + earned,
-      progress: Math.min(1, (w.basis === 'today' ? earned : 2608.7 + earned) / Math.max(1, w.price)),
+      earned: w.basis === 'today' ? earned : MONTH_BEFORE + earned,
+      progress: Math.min(1, (w.basis === 'today' ? earned : MONTH_BEFORE + earned) / Math.max(1, w.price)),
       eta: dateText(new Date(now.getTime() + 86400 * 1000 * 4)),
     })),
     income: {
@@ -207,6 +253,15 @@ const usageSample: AppUsage[] = [
   { date: '', process: 'bilibili', seconds: 1500, otSeconds: 600, category: 'fish' },
   { date: '', process: 'explorer', seconds: 600, otSeconds: 0, category: 'neutral' },
 ]
+if (stress) {
+  usageSample.unshift({
+    date: '',
+    process: LONG_APP,
+    seconds: 12345,
+    otSeconds: 6789,
+    category: 'neutral',
+  })
+}
 
 function download(name: string, content: string | Blob): void {
   const blob = typeof content === 'string' ? new Blob([content], { type: 'text/plain' }) : content
@@ -219,7 +274,7 @@ function download(name: string, content: string | Blob): void {
 }
 
 function summary(): SalarySummary {
-  return { monthly: 10000, daily: DAILY, hourly: DAILY / 8, perSecond: PER_SECOND, paidDays: 23, dailyHours: 8 }
+  return { monthly: DAILY * 23, daily: DAILY, hourly: DAILY / 8, perSecond: PER_SECOND, paidDays: 23, dailyHours: 8 }
 }
 
 /**
@@ -326,4 +381,13 @@ const menuListeners = new Set<(pos: { x: number; y: number }) => void>()
 export function mockOnMenu(fn: (pos: { x: number; y: number }) => void): () => void {
   menuListeners.add(fn)
   return () => menuListeners.delete(fn)
+}
+
+// 极端数据模式顺带启动溢出自检：有内容伸出盒子就在页面上画红框；
+// window.__oxhorseWhy(元素) 可以进一步查出是谁把它撑宽的
+if (audit) {
+  void import('./overflowAudit').then((tool) => {
+    tool.startOverflowAudit()
+    ;(window as unknown as { __oxhorseWhy?: typeof tool.widestInside }).__oxhorseWhy = tool.widestInside
+  })
 }
