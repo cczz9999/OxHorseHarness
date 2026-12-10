@@ -15,7 +15,7 @@ jobs:
     name: 构建 Windows 安装包与便携版
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
 
