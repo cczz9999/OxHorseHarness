@@ -63,6 +63,7 @@ const topApps = computed(() =>
         :currency="salary?.currency ?? '¥'"
         :decimals="salary?.decimals ?? 2"
         :hide-mode="hideMode"
+        fit
       />
 
       <div class="brief__grid">
@@ -118,13 +119,14 @@ const topApps = computed(() =>
 }
 
 .brief__amount {
+  max-width: 100%;
   font-size: 2.5rem;
   font-weight: 600;
 }
 
 .brief__grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
@@ -132,6 +134,7 @@ const topApps = computed(() =>
 .brief__cell {
   display: grid;
   gap: 0.125rem;
+  min-width: 0;
   padding: 0.625rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -144,6 +147,7 @@ const topApps = computed(() =>
 }
 
 .brief__value {
+  overflow-wrap: anywhere;
   color: var(--text-1);
   font-size: 1rem;
   font-weight: 600;
@@ -165,6 +169,19 @@ const topApps = computed(() =>
   display: flex;
   gap: 0.5rem;
   font-size: 0.8125rem;
+}
+
+/* 应用名再长也只折它自己：分类和时长不跟着挤 */
+.brief__appName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.brief__appNameSecondary,
+.brief__app .num {
+  flex: none;
+  white-space: nowrap;
 }
 
 .brief__appNameSecondary {

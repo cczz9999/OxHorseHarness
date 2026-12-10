@@ -184,6 +184,8 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
         :decimals="salary?.decimals ?? 2"
         :hide-mode="hideMode"
         :plain="!gold"
+        fit
+        :min-scale="0.35"
       />
     </div>
 
@@ -232,9 +234,9 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
 
       <div v-if="show?.wish && wish && !hidden" class="fcard__wish">
         <div class="fcard__row">
-          <span class="fcard__label">
+          <span class="fcard__label" :title="wish.name">
             <AppIcon name="heart" :size="13" />
-            {{ wish.name }}
+            <span class="ellipsis">{{ wish.name }}</span>
           </span>
           <span class="fcard__value num">{{ money(wish.price) }}</span>
         </div>
@@ -389,6 +391,8 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
 /* 信息卡：悬浮窗里"背景 / 信息卡"两层透明度中的第二层 */
 .fcard__panel {
   display: grid;
+  /* 列宽钉死为卡片宽度：默认的 auto 会被最宽的一行（比如很长的愿望名）顶开 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.375rem;
   margin-top: 0.625rem;
   padding: 0.625rem 0.75rem;
@@ -402,9 +406,10 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
 
 .fcard__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.125rem 0.75rem;
   min-height: 1.25rem;
   font-size: 0.75rem;
 }
@@ -413,6 +418,7 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  min-width: 0;
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -422,8 +428,10 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
 }
 
 .fcard__value {
+  /* 值太长、和标签挤不下一行时挪到下一行靠右；再放不下才在数字中间折行 */
+  margin-left: auto;
   color: var(--text-2);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .fcard__value b {
@@ -447,6 +455,7 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
 
 .fcard__wish {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.375rem;
 }
 

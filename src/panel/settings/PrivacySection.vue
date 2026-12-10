@@ -155,10 +155,6 @@ function toggleClickHotkey(value: string): void {
   letter-spacing: 0.12em;
 }
 
-.preview__ask {
-  flex-wrap: wrap;
-}
-
 .preview__askText {
   display: inline-flex;
   align-items: center;

@@ -279,10 +279,13 @@
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .slider__track {
   appearance: none;
+  flex: 0 1 auto;
+  min-width: 4rem;
   width: 10rem;
   height: 0.25rem;
   border-radius: var(--radius-pill);
@@ -311,6 +314,7 @@
 }
 
 .slider__value {
+  flex: none;
   min-width: 3rem;
   color: var(--text-2);
   font-size: 0.8125rem;
@@ -320,9 +324,11 @@
 /* ─────────────── 字段行 ─────────────── */
 .field {
   display: flex;
+  /* 控件和说明挤不下同一行时，控件挪到下一行靠右（窄窗口、界面放大时常见） */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   padding: 0.625rem 0;
 }
 
@@ -356,9 +362,13 @@
 
 .field__control {
   display: flex;
-  flex: none;
+  /* 可以缩：独自占一行还放不下时（比如滑杆）让里面的控件收缩，而不是伸出卡片 */
+  flex: 0 1 auto;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
 }
 
 /* ─────────────── 卡片与标题 ─────────────── */

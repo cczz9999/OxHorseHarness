@@ -102,6 +102,20 @@ a:hover {
   color: var(--text-3);
 }
 
+/* 单行显示，放不下就用省略号收尾（完整内容一般放进 title） */
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 金额、时长这类不能断词的串：盒子再窄也不许伸出去，万不得已才在任意位置折行 */
+.wrap-anywhere {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .selectable {
   user-select: text;
   cursor: text;

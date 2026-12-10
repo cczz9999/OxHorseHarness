@@ -160,6 +160,8 @@ onBeforeUnmount(() => {
           :currency="salary?.currency ?? '¥'"
           :decimals="salary?.decimals ?? 2"
           :hide-mode="settings.settings?.privacy.hideMode"
+          fit
+          :min-scale="0.35"
         />
         <div class="flex__rate num">{{ rateText }}</div>
 
@@ -273,6 +275,7 @@ onBeforeUnmount(() => {
 }
 
 .flex__amount {
+  max-width: 100%;
   font-size: clamp(3.5rem, 15vmin, 13rem);
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -314,8 +317,11 @@ onBeforeUnmount(() => {
 }
 
 .flex__stats {
-  display: grid;
-  grid-template-columns: repeat(5, auto);
+  /* 五格放不满一行时自动折行，不会伸出屏幕被裁掉 */
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 100%;
   gap: 1px;
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 0.08);

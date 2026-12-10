@@ -123,15 +123,24 @@ function setEquivalent(index: number, patch: Partial<Equivalent>): void {
   })
 }
 
-const equivalentText = computed(() => {
+/** 今天赚的钱最够换的那一件：优先挑已经换得到的、数量最多的 */
+const bestEquivalent = computed(() => {
   const current = snap.value
-  if (!current || current.earned <= 0) return ''
+  if (!current || current.earned <= 0) return null
   const affordable = current.equivalents.filter((item) => item.count >= 1)
   const list = affordable.length ? affordable : current.equivalents
   const best = [...list].sort((a, b) => b.count - a.count)[0]
-  if (!best) return ''
-  const count = best.count >= 10 ? Math.round(best.count) : Math.round(best.count * 10) / 10
-  return t('float.equivalent', { count, unit: best.unit, name: best.name })
+  if (!best) return null
+  return {
+    count: best.count >= 10 ? Math.round(best.count) : Math.round(best.count * 10) / 10,
+    unit: best.unit,
+    name: best.name,
+  }
+})
+
+const equivalentText = computed(() => {
+  const best = bestEquivalent.value
+  return best ? t('float.equivalent', best) : ''
 })
 
 // ─────────────── 抽签 ───────────────
@@ -177,7 +186,8 @@ async function makeCard(): Promise<void> {
       overtimeText: `${(current.overtimeSeconds / 3600).toFixed(1)}h`,
       progress: current.progress,
       monthText: money(current.monthEarned),
-      equivalentText: equivalentText.value,
+      // 格子上方已经写了"相当于"，这里只写数量和物品
+      equivalentText: bestEquivalent.value ? t('wishes.cardEquivalent', bestEquivalent.value) : '',
       quote: current.quote,
     })
     if (!blob) throw new Error(t('wishes.cardFailed'))
@@ -384,12 +394,19 @@ async function saveCard(): Promise<void> {
   font-size: 0.875rem;
 }
 
+.wish__row {
+  /* 名字折成多行时，价格留在第一行 */
+  align-items: flex-start;
+}
+
 .wish__name {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
+  min-width: 0;
   color: var(--text-1);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .wish__name :deep(.icon) {
@@ -397,6 +414,7 @@ async function saveCard(): Promise<void> {
 }
 
 .wish__price {
+  flex: none;
   margin-left: auto;
   color: var(--text-2);
 }
@@ -456,11 +474,22 @@ async function saveCard(): Promise<void> {
 }
 
 .eq {
-  display: grid;
-  grid-template-columns: 4.5rem 1fr auto auto;
+  /* 四样东西挤不下一行时，价格和删除按钮自动换到下一行；名称至少给 9rem */
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.375rem 0.5rem;
   padding: 0.25rem 0;
+}
+
+/* 量词最多 4 个字，宽度要留够输入框的内边距 */
+.eq__unit {
+  flex: none;
+  width: 4.75rem;
+}
+
+.eq__name {
+  flex: 1 1 9rem;
 }
 
 .eq + .eq {
@@ -468,7 +497,8 @@ async function saveCard(): Promise<void> {
 }
 
 .eq .number {
-  justify-self: end;
+  flex: none;
+  margin-left: auto;
 }
 
 .card--fortune {

@@ -16,6 +16,17 @@ export function formatNumber(value: number, decimals = 0): string {
   return formatter.format(value)
 }
 
+/**
+ * 窄格子（日历、热力图）里的金额：万以下原样取整，之上写成 "1.2万" "3.45亿"，最多五六个字符，
+ * 不会被省略号截掉。完整金额放在格子的提示里。
+ */
+export function formatCompactAmount(value: number): string {
+  const wan = value / 1e4
+  if (Math.abs(wan) >= 9999.5) return `${Number((value / 1e8).toFixed(2))}亿`
+  if (Math.abs(value) >= 1e4) return `${Number(wan.toFixed(1))}万`
+  return String(Math.round(value))
+}
+
 /** 带货币符号的金额 */
 export function formatMoney(value: number, currency: string, decimals: number): string {
   return `${currency}${formatNumber(value, decimals)}`

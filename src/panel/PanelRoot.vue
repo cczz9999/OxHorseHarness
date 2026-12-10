@@ -133,6 +133,8 @@ onBeforeUnmount(() => {
           :currency="salary?.currency ?? '¥'"
           :decimals="salary?.decimals ?? 2"
           :hide-mode="hideMode"
+          fit
+          :min-scale="0.45"
         />
         <div class="panel__meta num">{{ clockText }} · {{ dateText }}</div>
       </div>
@@ -257,6 +259,7 @@ onBeforeUnmount(() => {
 .panel__meta {
   color: var(--text-3);
   font-size: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .panel__main {

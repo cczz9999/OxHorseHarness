@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 金额显示：货币符号 + 滚动数字，并处理防窥模式（**** / Emoji / 高斯模糊）。
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { formatNumber } from '../lib/format'
 import type { HideMode } from '../api/types'
@@ -14,8 +14,11 @@ const props = withDefaults(
     hideMode?: HideMode
     /** 关掉金色高亮 */
     plain?: boolean
+    /** 盒子放不下时缩小字号，始终一行显示（最小缩到原来的 minScale） */
+    fit?: boolean
+    minScale?: number
   }>(),
-  { hideMode: 'none', plain: false },
+  { hideMode: 'none', plain: false, fit: false, minScale: 0.6 },
 )
 
 const text = computed(() => formatNumber(props.value, props.decimals))
@@ -26,12 +29,41 @@ const EMOJIS = ['🍎', '🚀', '⭐', '🌙', '🌸', '☕', '🎮', '💎', '�
 const emojis = computed(() =>
   Array.from(text.value, (ch) => (ch >= '0' && ch <= '9' ? EMOJIS[Number(ch)] : ch)),
 )
+
+// ─────────────── 缩放适配 ───────────────
+const root = ref<HTMLElement | null>(null)
+let observer: ResizeObserver | null = null
+
+/** 一行放不下就整体缩小；盒子变宽或数字变短后再放大回去 */
+function fit(): void {
+  const el = root.value
+  if (!el || !props.fit) return
+  el.style.zoom = ''
+  // 盒子被 max-width 限住时：clientWidth 是可用宽度，scrollWidth 是内容真正需要的宽度
+  // 留半个百分点的余量：宽度和缩放都会被舍入，卡着算会差出一两像素
+  const ratio = el.scrollWidth > 0 ? (el.clientWidth / el.scrollWidth) * 0.995 : 1
+  // 用 zoom 而不是改字号：外层字号怎么变（包括设置里的"界面缩放"）它都按比例跟着走
+  el.style.zoom = ratio < 1 ? String(Math.max(ratio, props.minScale)) : ''
+}
+
+// 位数变了宽度才会变：等页面更新完再量
+watch([text, () => props.hideMode], fit, { flush: 'post' })
+
+onMounted(() => {
+  if (!props.fit || !root.value) return
+  fit()
+  observer = new ResizeObserver(fit)
+  observer.observe(root.value)
+})
+
+onBeforeUnmount(() => observer?.disconnect())
 </script>
 
 <template>
   <span
+    ref="root"
     class="money"
-    :class="{ 'money--plain': plain, 'money--blurred': hideMode === 'blur' }"
+    :class="{ 'money--plain': plain, 'money--blurred': hideMode === 'blur', 'money--fit': fit }"
     :aria-label="`${currency}${text}`"
   >
     <span class="money__currency">{{ currency }}</span>
@@ -51,6 +83,8 @@ const emojis = computed(() =>
   font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
+  /* 金额永远是一行：折行会把货币符号竖着排、把数字拆成两截 */
+  white-space: nowrap;
 }
 
 .money--plain {
@@ -62,7 +96,12 @@ const emojis = computed(() =>
   opacity: 0.85;
 }
 
+.money--fit {
+  max-width: 100%;
+}
+
 .money__currency {
+  flex: none;
   margin-top: 0.16em;
   margin-right: 0.2em;
   color: var(--text-2);
@@ -77,6 +116,7 @@ const emojis = computed(() =>
 
 .money__mask,
 .money__emoji {
+  flex: none;
   line-height: 1;
 }
 

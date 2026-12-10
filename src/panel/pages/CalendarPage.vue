@@ -7,7 +7,7 @@ import type { DayRecord, DayOverride } from '../../api/types'
 import AppBtn from '../../components/ui/AppBtn.vue'
 import AppIcon from '../../components/ui/AppIcon.vue'
 import { t } from '../../i18n'
-import { parseDate, toDateText } from '../../lib/format'
+import { formatCompactAmount, formatMoney, parseDate, toDateText } from '../../lib/format'
 import { monthGrid } from '../../lib/stats'
 import { nextOverride, patternWorks, resolveDay, type ResolvedDay } from '../../lib/schedule'
 import { useLiveStore } from '../../stores/live'
@@ -99,6 +99,15 @@ const WEEKDAYS = computed(() =>
   ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((key) => t(`week.short.${key}`)),
 )
 
+/** 格子的提示：有收入的日期先报金额，再提醒可以点 */
+function dayTitle(date: string): string {
+  const record = byDate.value.get(date)
+  const hint = t('calendar.clickHint')
+  const salary = settings.settings?.salary
+  if (!record?.earned || !salary) return hint
+  return `${formatMoney(record.earned, salary.currency, salary.decimals)} · ${hint}`
+}
+
 const MARKS: Record<DayOverride, { text: string; cls: string }> = {
   leave: { text: 'leave', cls: 'leave' },
   rest: { text: 'rest', cls: 'rest' },
@@ -155,7 +164,7 @@ const MARKS: Record<DayOverride, { text: string; cls: string }> = {
               'day--marked': !!overrideOf(cell.date),
             },
           ]"
-          :title="t('calendar.clickHint')"
+          :title="dayTitle(cell.date)"
           @click="clickDay(cell.date)"
         >
           <span class="day__top">
@@ -169,7 +178,7 @@ const MARKS: Record<DayOverride, { text: string; cls: string }> = {
             </span>
           </span>
           <span class="day__amount num">
-            <template v-if="byDate.get(cell.date)?.earned">{{ Math.round(byDate.get(cell.date)!.earned) }}</template>
+            <template v-if="byDate.get(cell.date)?.earned">{{ formatCompactAmount(byDate.get(cell.date)!.earned) }}</template>
             <template v-else-if="kind(cell.date) === 'rest' && cell.inMonth">{{ t('calendar.mark.rest') }}</template>
           </span>
         </button>
@@ -229,9 +238,14 @@ const MARKS: Record<DayOverride, { text: string; cls: string }> = {
   font-size: 0.8125rem;
 }
 
+/* 日历卡片窄了（小窗口、界面放大）就把格子和间距收一收，给格子里的金额多留一点地方 */
+.card {
+  container-type: inline-size;
+}
+
 .grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 0.375rem;
 }
 
@@ -328,6 +342,17 @@ const MARKS: Record<DayOverride, { text: string; cls: string }> = {
 
 .day--work .day__amount {
   color: var(--text-2);
+}
+
+@container (width < 30rem) {
+  .grid {
+    gap: 0.25rem;
+  }
+
+  .day {
+    padding-right: 0.375rem;
+    padding-left: 0.375rem;
+  }
 }
 
 .legend {

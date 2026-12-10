@@ -136,16 +136,34 @@ const perSecondText = computed(() => {
 </template>
 
 <style scoped>
+/* 折算结果里的数字长短差很多：卡片窄了（或者界面放大）就把四栏折成两栏、一栏 */
+.card--summary {
+  container-type: inline-size;
+}
+
 .summary {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.75rem;
   margin: 0;
+}
+
+@container (width < 30rem) {
+  .summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (width < 15rem) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .summary__item {
   display: grid;
   gap: 0.125rem;
+  min-width: 0;
 }
 
 .summary dt {
@@ -158,6 +176,7 @@ const perSecondText = computed(() => {
   color: var(--amount);
   font-size: 1.125rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .summary__foot {

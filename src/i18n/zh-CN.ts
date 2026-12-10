@@ -232,6 +232,7 @@ export const zhCN: Dict = {
   'wishes.cardSaved': '图片已保存',
   'wishes.cardFailed': '生成图片失败',
   'wishes.cardTarget': '今日应得 {target}',
+  'wishes.cardEquivalent': '{count} {unit}{name}',
 
   // ─────────────── 摸鱼统计 ───────────────
   'monitor.pageDesc': '看看今天的时间都花在了哪些应用上，以及它们各自"赚"了多少。',

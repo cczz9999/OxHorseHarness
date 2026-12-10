@@ -5,6 +5,7 @@ import {
   clamp,
   formatBytes,
   formatClock,
+  formatCompactAmount,
   formatDateShort,
   formatDurationCompact,
   formatHours,
@@ -100,5 +101,24 @@ describe('其他', () => {
     expect(clamp(5, 0, 3)).toBe(3)
     expect(clamp(-1, 0, 3)).toBe(0)
     expect(clamp(Number.NaN, 0, 3)).toBe(0)
+  })
+})
+
+describe('窄格子里的紧凑金额', () => {
+  it('万以下原样取整', () => {
+    expect(formatCompactAmount(0)).toBe('0')
+    expect(formatCompactAmount(4347.83)).toBe('4348')
+    expect(formatCompactAmount(9999.6)).toBe('10000')
+  })
+
+  it('万以上用"万"，只留一位小数并去掉多余的 0', () => {
+    expect(formatCompactAmount(10000)).toBe('1万')
+    expect(formatCompactAmount(43478.26)).toBe('4.3万')
+    expect(formatCompactAmount(200000)).toBe('20万')
+  })
+
+  it('接近一亿时进到"亿"', () => {
+    expect(formatCompactAmount(99999999)).toBe('1亿')
+    expect(formatCompactAmount(123456789)).toBe('1.23亿')
   })
 })
