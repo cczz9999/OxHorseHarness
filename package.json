@@ -1,7 +1,7 @@
 {
   "name": "oxhorse-harness",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "牛马搭子 OxHorseHarness · 实时工资挂件",
   "type": "module",
   "packageManager": "pnpm@11.25.0",
