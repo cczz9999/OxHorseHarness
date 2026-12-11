@@ -46,7 +46,7 @@ fn emit(app: &AppHandle, stage: &str, percent: f64, version: &str) {
 }
 
 /// 按安装形态挑选资产：安装版要 setup.exe，便携版要 portable.zip
-pub fn pick_asset<'a>(release: &'a ReleaseInfo, portable: bool) -> Option<&'a ReleaseAsset> {
+pub fn pick_asset(release: &ReleaseInfo, portable: bool) -> Option<&ReleaseAsset> {
     let suffix = if portable {
         "-portable.zip"
     } else {
@@ -72,7 +72,10 @@ pub fn parse_sums(text: &str, file_name: &str) -> Option<String> {
 /// 优先用 GitHub API 自带的 digest；老版本没有时回退到 SHA256SUMS.txt
 fn expected_digest(release: &ReleaseInfo, asset: &ReleaseAsset) -> Result<String, String> {
     if let Some(digest) = asset.digest.as_deref() {
-        let hex = digest.trim().trim_start_matches("sha256:").to_ascii_lowercase();
+        let hex = digest
+            .trim()
+            .trim_start_matches("sha256:")
+            .to_ascii_lowercase();
         if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return Ok(hex);
         }
