@@ -383,6 +383,12 @@
   margin-top: 0.875rem;
 }
 
+/* 页面标题下面那行说明：和下面的内容拉开距离。
+   设置页的分区是普通文档流，不留这一段的话副标题会直接贴在第一张卡片上 */
+.section-desc {
+  margin-bottom: 1.25rem;
+}
+
 .card__title {
   margin-bottom: 0.25rem;
   color: var(--text-1);
