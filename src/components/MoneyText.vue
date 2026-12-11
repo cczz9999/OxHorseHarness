@@ -40,10 +40,10 @@ function fit(): void {
   if (!el || !props.fit) return
   el.style.zoom = ''
   // 盒子被 max-width 限住时：clientWidth 是可用宽度，scrollWidth 是内容真正需要的宽度
-  // 留半个百分点的余量：宽度和缩放都会被舍入，卡着算会差出一两像素
-  const ratio = el.scrollWidth > 0 ? (el.clientWidth / el.scrollWidth) * 0.995 : 1
-  // 用 zoom 而不是改字号：外层字号怎么变（包括设置里的"界面缩放"）它都按比例跟着走
-  el.style.zoom = ratio < 1 ? String(Math.max(ratio, props.minScale)) : ''
+  const raw = el.scrollWidth > 0 ? el.clientWidth / el.scrollWidth : 1
+  // 放得下就保持原样；放不下再用 zoom 整体缩小（而不是改字号：外层字号怎么变它都按比例跟着走）。
+  // 缩的时候留半个百分点的余量：宽度和缩放都会被舍入，卡着算会差出一两像素
+  el.style.zoom = raw < 1 ? String(Math.max(raw * 0.995, props.minScale)) : ''
 }
 
 // 位数变了宽度才会变：等页面更新完再量
@@ -52,7 +52,8 @@ watch([text, () => props.hideMode], fit, { flush: 'post' })
 onMounted(() => {
   if (!props.fit || !root.value) return
   fit()
-  observer = new ResizeObserver(fit)
+  // 推迟一帧再量：在回调里直接改尺寸，浏览器会报一次"ResizeObserver 循环未送达通知"
+  observer = new ResizeObserver(() => requestAnimationFrame(fit))
   observer.observe(root.value)
 })
 
