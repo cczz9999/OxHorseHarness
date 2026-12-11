@@ -14,7 +14,7 @@ use tauri::{
 use crate::platform::Area;
 use crate::settings::Form;
 use crate::state::{lock, read, state, App};
-use crate::{config, log_error, log_warn, platform, tray};
+use crate::{config, log_error, log_info, log_warn, platform, tray};
 
 pub const FLOAT: &str = "float";
 pub const PANEL: &str = "panel";
@@ -22,6 +22,7 @@ pub const FLEX: &str = "flex";
 pub const MENU: &str = "menu";
 pub const TOAST: &str = "toast";
 pub const CELEBRATE: &str = "celebrate";
+pub const PET: &str = "pet";
 
 /// 气泡通知内容
 #[derive(Debug, Clone, Serialize)]
@@ -38,6 +39,10 @@ pub struct ToastMsg {
 const MARGIN: f64 = 16.0;
 /// 拖动停下多久之后算"放好了"
 const SETTLE_DELAY: Duration = Duration::from_millis(400);
+
+/// 桌宠窗口尺寸（逻辑像素）：贴着精灵图 224×278 的比例
+const PET_WIDTH: f64 = 152.0;
+const PET_HEIGHT: f64 = 188.0;
 
 fn hwnd_of(w: &WebviewWindow) -> Option<isize> {
     w.hwnd().ok().map(|h| h.0 as isize)
@@ -460,6 +465,185 @@ pub fn toggle_flex(app: &AppHandle) -> Result<bool, String> {
     let next = !is_flex_open(app);
     set_flex_visible(app, next)?;
     Ok(next)
+}
+
+// ─────────────── 桌宠 ───────────────
+
+/// 创建桌宠窗口：透明、无边框、置顶、不进任务栏、不抢焦点。
+///
+/// 桌宠是独立窗口而不是悬浮窗的一部分——它要能被单独拖到桌面任意角落，
+/// 还要能在被隐藏时彻底停掉渲染，不给悬浮窗添负担。
+fn create_pet_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let win = WebviewWindowBuilder::new(app, PET, WebviewUrl::App("index.html".into()))
+        .title("牛马搭子")
+        .inner_size(PET_WIDTH, PET_HEIGHT)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .shadow(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .build()
+        .map_err(|e| format!("创建桌宠窗口失败: {e}"))?;
+    // 桌宠从不抢焦点：点它不会把键盘焦点从当前应用夺走
+    let _ = win.set_focusable(false);
+    Ok(win)
+}
+
+/// 桌宠窗口该待在哪：优先用记住的位置，否则停在主屏右下角
+fn place_pet(app: &AppHandle, w: &WebviewWindow) -> Result<(), String> {
+    let st = state(app);
+    let saved = read(&st.cfg).settings.display.positions.pet;
+    match saved.filter(|[x, y]| platform::monitor_of_point(*x, *y).is_some()) {
+        Some([x, y]) => w
+            .set_position(PhysicalPosition { x, y })
+            .map_err(|e| e.to_string()),
+        None => place_pet_default(w),
+    }
+}
+
+/// 默认停在主屏右下角（工作区内，避开任务栏）
+fn place_pet_default(w: &WebviewWindow) -> Result<(), String> {
+    let Some((_, work, scale)) = platform::primary_monitor() else {
+        return Ok(());
+    };
+    let size = w.outer_size().map_err(|e| e.to_string())?;
+    let margin = (MARGIN * scale).round() as i32;
+    let x = work.x + work.w - size.width as i32 - margin;
+    let y = work.y + work.h - size.height as i32 - margin;
+    log_info!("pet", "桌宠默认位置 ({x},{y})，缩放 {scale}");
+    w.set_position(PhysicalPosition { x, y })
+        .map_err(|e| e.to_string())
+}
+
+pub fn reset_pet_position(app: &AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(PET) {
+        place_pet_default(&window)?;
+    }
+    let st = state(app);
+    let mut inner = lock(&st.inner);
+    inner.pet_dragging = false;
+    inner.pet_pending_move = None;
+    drop(inner);
+    config::update(app, config::Mode::Quiet, |s| s.display.positions.pet = None)
+}
+
+/// 记一笔桌宠窗口的位置、尺寸与可见性：排查"窗口建了却看不见"
+fn log_pet_window(w: &WebviewWindow, tag: &str) {
+    let pos = w.outer_position().map(|p| (p.x, p.y)).unwrap_or((-1, -1));
+    let size = w
+        .outer_size()
+        .map(|s| (s.width, s.height))
+        .unwrap_or((0, 0));
+    let visible = w.is_visible().unwrap_or(false);
+    log_info!(
+        "pet",
+        "{tag} 位置=({},{}) 尺寸={}x{} 可见={visible}",
+        pos.0,
+        pos.1,
+        size.0,
+        size.1
+    );
+}
+
+/// 启动时调用：按配置决定要不要放出桌宠
+pub fn setup_pet(app: &AppHandle) -> Result<(), String> {
+    if !read(&state(app).cfg).settings.display.pet_enabled {
+        return Ok(());
+    }
+    let win = create_pet_window(app)?;
+    place_pet(app, &win)?;
+    win.show().map_err(|e| e.to_string())?;
+    log_pet_window(&win, "桌宠窗口已创建");
+    Ok(())
+}
+
+/// 显示 / 隐藏桌宠。
+///
+/// 关掉时直接关窗而不是隐藏：窗口销毁后渲染循环随之停止，
+/// 不占着 CPU 空转；重新打开时再新建一个。
+pub fn set_pet_visible(app: &AppHandle, visible: bool) -> Result<(), String> {
+    if !visible {
+        if let Some(w) = app.get_webview_window(PET) {
+            w.close().map_err(|e| e.to_string())?;
+            log_info!("pet", "桌宠已收起");
+        }
+        return Ok(());
+    }
+    if let Some(w) = app.get_webview_window(PET) {
+        w.show().map_err(|e| e.to_string())?;
+        log_info!("pet", "桌宠已显示");
+        return Ok(());
+    }
+    // 新建窗口不能在主线程上做（命令回调、托盘菜单回调都跑在主线程）
+    create_in_background(app, |app| {
+        let win = create_pet_window(app)?;
+        place_pet(app, &win)?;
+        win.show().map_err(|e| e.to_string())?;
+        log_pet_window(&win, "桌宠窗口已创建");
+        Ok(())
+    });
+    Ok(())
+}
+
+/// 用户开始亲手拖动桌宠
+pub fn begin_pet_drag(app: &AppHandle) -> Result<bool, String> {
+    let Some(win) = app.get_webview_window(PET) else {
+        return Ok(false);
+    };
+    if !platform::primary_mouse_down() {
+        return Ok(false);
+    }
+    let st = state(app);
+    lock(&st.inner).pet_dragging = true;
+    if let Err(error) = win.start_dragging() {
+        lock(&st.inner).pet_dragging = false;
+        return Err(error.to_string());
+    }
+    log_info!("pet", "开始拖动桌宠");
+    Ok(true)
+}
+
+/// 桌宠被拖动了：记一下位置
+pub fn note_pet_moved(app: &AppHandle, x: i32, y: i32) {
+    let st = state(app);
+    let mut inner = lock(&st.inner);
+    if inner.pet_dragging {
+        inner.pet_pending_move = Some((x, y, Instant::now()));
+    }
+}
+
+/// ticker 每秒调用：桌宠拖完之后记住位置
+pub fn settle_pet_if_idle(app: &AppHandle) -> Result<(), String> {
+    let st = state(app);
+    let pos = {
+        let mut inner = lock(&st.inner);
+        if inner.pet_dragging && platform::primary_mouse_down() {
+            return Ok(());
+        }
+        match inner.pet_pending_move {
+            Some((x, y, at)) if at.elapsed() >= SETTLE_DELAY => {
+                inner.pet_pending_move = None;
+                inner.pet_dragging = false;
+                Some((x, y))
+            }
+            None => {
+                inner.pet_dragging = false;
+                None
+            }
+            Some(_) => None,
+        }
+    };
+    let Some((x, y)) = pos else {
+        return Ok(());
+    };
+    config::update(app, config::Mode::Quiet, move |s| {
+        s.display.positions.pet = Some([x, y])
+    })
 }
 
 // ─────────────── 悬浮窗右键菜单 ───────────────

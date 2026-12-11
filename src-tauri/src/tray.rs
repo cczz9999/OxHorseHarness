@@ -2,7 +2,7 @@
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, LogicalPosition, Manager, Wry};
 
 use crate::settings::{Form, HideMode, ManualMode};
 use crate::state::{lock, read, state};
@@ -22,6 +22,7 @@ pub struct Tray {
     click_through: CheckMenuItem<Wry>,
     topmost: CheckMenuItem<Wry>,
     monitor: CheckMenuItem<Wry>,
+    pet: CheckMenuItem<Wry>,
     manual_auto: CheckMenuItem<Wry>,
     manual_work: CheckMenuItem<Wry>,
     manual_fish: CheckMenuItem<Wry>,
@@ -43,6 +44,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
     let click_through = check(app, "click_through", "鼠标穿透", false)?;
     let topmost = check(app, "topmost", "窗口置顶", true)?;
     let monitor = check(app, "monitor", "摸鱼统计", false)?;
+    let pet = check(app, "pet", "桌宠", false)?;
     let manual_auto = check(app, "manual_auto", "自动判断", true)?;
     let manual_work = check(app, "manual_work", "强制记为搬砖", false)?;
     let manual_fish = check(app, "manual_fish", "强制记为摸鱼", false)?;
@@ -82,6 +84,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
             &click_through,
             &topmost,
             &monitor,
+            &pet,
             &manual_menu,
             &sep2,
             &settings,
@@ -100,7 +103,6 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         .tooltip("牛马搭子 OxHorseHarness")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -130,6 +132,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
         click_through,
         topmost,
         monitor,
+        pet,
         manual_auto,
         manual_work,
         manual_fish,
@@ -165,6 +168,7 @@ pub fn sync(app: &AppHandle) {
     set(&t.click_through, settings.privacy.click_through);
     set(&t.topmost, settings.display.always_on_top);
     set(&t.monitor, settings.monitor.enabled);
+    set(&t.pet, settings.display.pet_enabled);
     set(&t.manual_auto, settings.monitor.manual == ManualMode::Auto);
     set(&t.manual_work, settings.monitor.manual == ManualMode::Work);
     set(&t.manual_fish, settings.monitor.manual == ManualMode::Fish);
@@ -173,7 +177,30 @@ pub fn sync(app: &AppHandle) {
     }
 }
 
-fn on_menu(app: &AppHandle, id: &str) {
+pub fn open_pet_menu(app: &AppHandle, x: f64, y: f64) -> Result<(), String> {
+    let Some(window) = app.get_webview_window(windows::PET) else {
+        return Ok(());
+    };
+    let enabled = read(&state(app).cfg).settings.display.pet_enabled;
+    let visibility = check(app, "pet", "显示桌宠", enabled)?;
+    let reset = MenuItem::with_id(
+        app,
+        "pet_reset_position",
+        "重置桌宠位置",
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
+    let settings = MenuItem::with_id(app, "pet_settings", "桌宠设置…", true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let menu =
+        Menu::with_items(app, &[&visibility, &reset, &settings]).map_err(|e| e.to_string())?;
+    window
+        .popup_menu_at(&menu, LogicalPosition::new(x, y))
+        .map_err(|e| e.to_string())
+}
+
+pub fn on_menu(app: &AppHandle, id: &str) {
     let result = match id {
         "panel" => windows::open_panel(app, None),
         "settings" => windows::open_panel(app, Some("settings")),
@@ -192,6 +219,11 @@ fn on_menu(app: &AppHandle, id: &str) {
         "monitor" => config::update(app, config::Mode::Full, |s| {
             s.monitor.enabled = !s.monitor.enabled
         }),
+        "pet" => config::update(app, config::Mode::Full, |s| {
+            s.display.pet_enabled = !s.display.pet_enabled
+        }),
+        "pet_reset_position" => windows::reset_pet_position(app),
+        "pet_settings" => windows::open_panel(app, Some("settings/pet")),
         "manual_auto" => config::update(app, config::Mode::Full, |s| {
             s.monitor.manual = ManualMode::Auto
         }),

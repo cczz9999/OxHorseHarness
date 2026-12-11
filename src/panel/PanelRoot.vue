@@ -82,7 +82,8 @@ onMounted(async () => {
   await live.start()
   document.addEventListener('visibilitychange', onVisibility)
   stopNav = await api.onNavigate((page) => {
-    if (isPage(page)) panel.go(page)
+    if (page === 'settings/pet') panel.go('settings', 'pet')
+    else if (isPage(page)) panel.go(page)
   })
   if (isTauri) {
     stopFocus = await getCurrentWindow().onFocusChanged(({ payload: focused }) => {

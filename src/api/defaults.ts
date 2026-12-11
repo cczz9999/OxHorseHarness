@@ -53,7 +53,9 @@ export function defaultSettings(): Settings {
       alwaysOnTop: true,
       snapToEdge: true,
       goldHighlight: true,
-      positions: { card: null, mini: null, panel: null },
+      petEnabled: false,
+      petCharacter: 'dafeiyu',
+      positions: { card: null, mini: null, panel: null, pet: null },
     },
     privacy: { hideMode: 'none', clickThrough: false, excludeScreenshot: false },
     reminder: {

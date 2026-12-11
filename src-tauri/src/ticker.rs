@@ -105,6 +105,9 @@ fn tick(app: &AppHandle, st: &Arc<App>, mem: &mut Mem) -> Result<(), String> {
     if let Err(e) = windows::settle_float_if_idle(app) {
         log_warn!("ticker", "悬浮窗吸附失败: {e}");
     }
+    if let Err(e) = windows::settle_pet_if_idle(app) {
+        log_warn!("ticker", "桌宠位置记忆失败: {e}");
+    }
     if mem.last_flush.elapsed().as_secs() >= FLUSH_SECS {
         if let Err(e) = write_today_record(st, &snap).and_then(|_| flush_usage(st, &snap.date)) {
             log_warn!("ticker", "落库失败: {e}");
@@ -130,7 +133,7 @@ fn tick(app: &AppHandle, st: &Arc<App>, mem: &mut Mem) -> Result<(), String> {
 /// 只推给看得见的窗口：隐藏着的窗口没必要每秒重排一遍界面
 fn emit_tick(app: &AppHandle, st: &Arc<App>, snap: &Snapshot) {
     let float_visible = lock(&st.inner).float_visible;
-    for label in [windows::FLOAT, windows::FLEX, windows::PANEL] {
+    for label in [windows::FLOAT, windows::FLEX, windows::PANEL, windows::PET] {
         let Some(w) = app.get_webview_window(label) else {
             continue;
         };

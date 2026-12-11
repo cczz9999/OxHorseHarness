@@ -72,6 +72,10 @@ pub struct Inner {
     pub pending_move: Option<(i32, i32, Instant)>,
     /// 用户是否正在亲手拖动悬浮窗（只有这种移动才需要吸附和记忆位置）
     pub user_dragging: bool,
+    /// 桌宠最近一次移动（由窗口事件写入，ticker 防抖后处理）
+    pub pet_pending_move: Option<(i32, i32, Instant)>,
+    /// 用户是否正在亲手拖动桌宠
+    pub pet_dragging: bool,
     /// 下一个 tick 强制推送一次（改配置、切形态后立即生效）
     pub force_tick: bool,
     pub toasts: VecDeque<ToastMsg>,
@@ -96,6 +100,8 @@ impl Default for Inner {
             rem: ReminderMem::default(),
             pending_move: None,
             user_dragging: false,
+            pet_pending_move: None,
+            pet_dragging: false,
             force_tick: true,
             toasts: VecDeque::new(),
             toast_ready: false,

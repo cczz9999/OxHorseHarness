@@ -9,6 +9,7 @@ import FloatSection from '../settings/FloatSection.vue'
 import MonitorSection from '../settings/MonitorSection.vue'
 import PaySection from '../settings/PaySection.vue'
 import PaydaySection from '../settings/PaydaySection.vue'
+import PetSection from '../settings/PetSection.vue'
 import PrivacySection from '../settings/PrivacySection.vue'
 import ReminderSection from '../settings/ReminderSection.vue'
 import ScheduleSection from '../settings/ScheduleSection.vue'
@@ -23,6 +24,7 @@ const SECTIONS: { key: Section; icon: string }[] = [
   { key: 'schedule', icon: 'clock' },
   { key: 'payday', icon: 'wallet' },
   { key: 'float', icon: 'appWindow' },
+  { key: 'pet', icon: 'cat' },
   { key: 'theme', icon: 'palette' },
   { key: 'reminder', icon: 'bell' },
   { key: 'privacy', icon: 'lock' },
@@ -53,6 +55,7 @@ const SECTIONS: { key: Section; icon: string }[] = [
       <ScheduleSection v-show="panel.settingsSection === 'schedule'" />
       <PaydaySection v-show="panel.settingsSection === 'payday'" />
       <FloatSection v-show="panel.settingsSection === 'float'" />
+      <PetSection v-show="panel.settingsSection === 'pet'" />
       <ThemeSection v-show="panel.settingsSection === 'theme'" />
       <ReminderSection v-show="panel.settingsSection === 'reminder'" />
       <PrivacySection v-show="panel.settingsSection === 'privacy'" />

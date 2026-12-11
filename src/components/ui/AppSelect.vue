@@ -5,6 +5,7 @@ const props = withDefaults(
   defineProps<{
     options: { value: T; label: string }[]
     modelValue: T
+    label?: string
     disabled?: boolean
   }>(),
   { disabled: false },
@@ -21,7 +22,7 @@ function onChange(event: Event) {
 
 <template>
   <span class="select-wrap">
-    <select class="input" :value="String(modelValue)" :disabled="disabled" @change="onChange">
+    <select class="input" :aria-label="label" :value="String(modelValue)" :disabled="disabled" @change="onChange">
       <option v-for="opt in options" :key="String(opt.value)" :value="String(opt.value)">
         {{ opt.label }}
       </option>

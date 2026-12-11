@@ -83,6 +83,17 @@ pub fn begin_float_drag(app: AppHandle) {
     windows::begin_float_drag(&app);
 }
 
+/// 开始原生窗口拖动，位置在松手后写进配置。
+#[tauri::command]
+pub fn begin_pet_drag(app: AppHandle) -> Result<bool, String> {
+    windows::begin_pet_drag(&app)
+}
+
+#[tauri::command]
+pub fn open_pet_menu(app: AppHandle, x: f64, y: f64) -> Result<(), String> {
+    crate::tray::open_pet_menu(&app, x, y)
+}
+
 /// 调试用：手动弹一条气泡，验证气泡窗口。正式版里什么都不做
 #[tauri::command]
 pub fn debug_toast(app: AppHandle, title: String, body: String) {
@@ -96,6 +107,14 @@ pub fn debug_toast(app: AppHandle, title: String, body: String) {
 pub fn debug_celebrate(app: AppHandle, kind: String) {
     if cfg!(debug_assertions) {
         windows::celebrate(&app, &kind);
+    }
+}
+
+/// 调试用：把一段文字写进应用日志。正式版里什么都不做
+#[tauri::command]
+pub fn debug_log(message: String) {
+    if cfg!(debug_assertions) {
+        crate::log_info!("debug", "{message}");
     }
 }
 

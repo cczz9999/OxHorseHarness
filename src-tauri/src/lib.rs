@@ -13,6 +13,7 @@ mod autostart;
 mod backup;
 mod commands;
 mod config;
+mod cursor;
 mod db;
 mod engine;
 mod hotkeys;
@@ -66,8 +67,11 @@ pub fn run() {
             commands::set_form,
             commands::resize_float,
             commands::begin_float_drag,
+            commands::begin_pet_drag,
+            commands::open_pet_menu,
             commands::debug_toast,
             commands::debug_celebrate,
+            commands::debug_log,
             commands::toggle_float_visible,
             commands::set_flex_visible,
             commands::open_panel,
@@ -103,6 +107,7 @@ pub fn run() {
             commands::open_log_dir,
         ])
         .setup(|app| setup(app.handle().clone()).map_err(|e| e.into()))
+        .on_menu_event(|app, event| tray::on_menu(app, event.id().as_ref()))
         .on_window_event(on_window_event)
         .build(tauri::generate_context!())
         .expect("Tauri 应用初始化失败");
@@ -112,6 +117,14 @@ pub fn run() {
         tauri::RunEvent::Ready => {
             if let Err(e) = tray::create(handle) {
                 log_error!("tray", "创建托盘失败: {e}");
+            }
+        }
+        // 最后一个窗口被关掉也别整个退出：托盘还常驻着，窗口随时能从
+        // 托盘菜单或右键再唤回来（比如右键收起桌宠就是把窗口销毁掉的）。
+        // `app.exit(0)` 带的是 Some(0)，不受影响，托盘"退出"照常生效。
+        tauri::RunEvent::ExitRequested { code, api, .. } => {
+            if code.is_none() {
+                api.prevent_exit();
             }
         }
         tauri::RunEvent::Exit => ticker::flush_on_exit(handle),
@@ -245,6 +258,14 @@ fn setup(app: AppHandle) -> Result<(), String> {
     }
 
     windows::setup_float(&app)?;
+    // 桌宠：配置里开了才放出来，关着时连窗口都不建
+    if let Err(e) = windows::setup_pet(&app) {
+        log_warn!("app", "创建桌宠窗口失败: {e}");
+    }
+    // 光标跟踪：桌宠的眼睛要跟着鼠标转，所以一直开着（桌宠不在时线程自己歇着）
+    if let Err(e) = cursor::spawn(app.clone()) {
+        log_warn!("app", "启动光标跟踪失败: {e}");
+    }
     // 第一次使用：直接打开设置，先把工资填了
     if first_run {
         windows::open_panel(&app, Some("settings"))?;
@@ -277,6 +298,9 @@ fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         },
         WindowEvent::Moved(pos) if label == windows::FLOAT => {
             windows::note_float_moved(window.app_handle(), pos.x, pos.y);
+        }
+        WindowEvent::Moved(pos) if label == windows::PET => {
+            windows::note_pet_moved(window.app_handle(), pos.x, pos.y);
         }
         // 右键菜单失去焦点就收起，和系统菜单的行为一致
         WindowEvent::Focused(false) if label == windows::MENU => {

@@ -118,7 +118,12 @@ export interface Positions {
   card: [number, number] | null
   mini: [number, number] | null
   panel: [number, number] | null
+  /** 桌宠窗口 */
+  pet: [number, number] | null
 }
+
+export const PET_CHARACTERS = ['dafeiyu', 'claude', 'gpt', 'gemini'] as const
+export type PetCharacter = (typeof PET_CHARACTERS)[number]
 
 export interface Display {
   form: Form
@@ -136,6 +141,9 @@ export interface Display {
   snapToEdge: boolean
   /** 金额金色高亮 */
   goldHighlight: boolean
+  /** 显示独立桌宠窗口 */
+  petEnabled: boolean
+  petCharacter: PetCharacter
   positions: Positions
 }
 

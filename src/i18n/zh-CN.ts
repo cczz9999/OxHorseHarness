@@ -140,6 +140,22 @@ export const zhCN: Dict = {
   'pet.rest': '躺着也在赚钱',
   'pet.wait': '等待上班',
 
+  // ─────────────── 桌宠窗口 ───────────────
+  'petWindow.desc': '桌宠会随工作状态换表情，也可以拖到桌面的任意角落。',
+  'petWindow.title': '显示与角色',
+  'petWindow.enable': '显示桌宠',
+  'petWindow.enableHint': '开启后桌宠会出现在主屏右下角，关掉则彻底收起来',
+  'petWindow.character': '桌宠角色',
+  'petWindow.character.dafeiyu': '大肥鱼',
+  'petWindow.character.claude': 'Claude',
+  'petWindow.character.gpt': 'GPT',
+  'petWindow.character.gemini': 'Gemini',
+  'petWindow.drag': '摆放位置',
+  'petWindow.dragHint': '拖动桌宠可以换位置，松手后会自动记住',
+  'petWindow.dragNote': '按住桌宠拖动即可',
+  'petWindow.moodTitle': '表情跟随状态',
+  'petWindow.moodHint': '四个角色都会随当前工作状态切换表情。',
+
   // ─────────────── Flex 全屏 ───────────────
   'flex.close': '收起 Flex',
   'flex.today': '今日',
@@ -276,6 +292,7 @@ export const zhCN: Dict = {
   'settings.sections.schedule': '作息与排班',
   'settings.sections.payday': '发薪日',
   'settings.sections.float': '悬浮窗',
+  'settings.sections.pet': '桌宠',
   'settings.sections.theme': '主题与背景',
   'settings.sections.reminder': '提醒',
   'settings.sections.privacy': '隐私与热键',

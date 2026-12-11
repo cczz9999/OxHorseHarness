@@ -82,6 +82,10 @@ extern "system" {
     fn MonitorFromWindow(hwnd: HWND, dwFlags: u32) -> HANDLE;
     fn MonitorFromPoint(pt: POINT, dwFlags: u32) -> HANDLE;
     fn GetMonitorInfoW(hMonitor: HANDLE, lpmi: *mut MONITORINFO) -> i32;
+    fn GetCursorPos(lpPoint: *mut POINT) -> i32;
+    fn ScreenToClient(hWnd: HWND, lpPoint: *mut POINT) -> i32;
+    fn GetAsyncKeyState(vKey: i32) -> i16;
+    fn GetSystemMetrics(nIndex: i32) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -228,6 +232,44 @@ pub fn monitor_of_window(hwnd: isize) -> Option<(Area, Area, f64)> {
 /// 某个点所在显示器的 (整屏, 工作区, 缩放)；点不在任何显示器上时为 None
 pub fn monitor_of_point(x: i32, y: i32) -> Option<(Area, Area, f64)> {
     unsafe { monitor_info(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL)) }
+}
+
+/// 光标相对某个窗口客户区的位置（物理像素）。
+///
+/// 桌宠是独立的小窗口，只能收到落在自己身上的鼠标事件；
+/// 但它的眼睛要看着光标跨屏幕转，所以这里要拿全局位置再换算回窗口坐标。
+pub fn cursor_in_client(hwnd: isize) -> Option<(i32, i32)> {
+    unsafe {
+        let mut pt = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut pt) == 0 {
+            return None;
+        }
+        if ScreenToClient(hwnd as HWND, &mut pt) == 0 {
+            return None;
+        }
+        Some((pt.x, pt.y))
+    }
+}
+
+pub fn primary_mouse_down() -> bool {
+    mouse_buttons_down().0
+}
+
+pub fn mouse_buttons_down() -> (bool, bool) {
+    const VK_LBUTTON: i32 = 0x01;
+    const VK_RBUTTON: i32 = 0x02;
+    const SM_SWAPBUTTON: i32 = 23;
+    unsafe {
+        let (left, right) = (
+            GetAsyncKeyState(VK_LBUTTON) < 0,
+            GetAsyncKeyState(VK_RBUTTON) < 0,
+        );
+        if GetSystemMetrics(SM_SWAPBUTTON) == 0 {
+            (left, right)
+        } else {
+            (right, left)
+        }
+    }
 }
 
 /// 主显示器

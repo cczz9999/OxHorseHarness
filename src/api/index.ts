@@ -31,6 +31,13 @@ import type {
 
 export type Unsubscribe = () => void
 
+interface PetCursor {
+  x: number
+  y: number
+  primaryDown: boolean
+  secondaryDown: boolean
+}
+
 /** 是否运行在 Tauri 桌面壳里 */
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -84,6 +91,21 @@ export const api = {
     return listen<string>('navigate', (e) => handler(e.payload))
   },
 
+  /**
+   * 全局光标位置（相对桌宠窗口左上角的逻辑像素，60Hz 推送）。
+   *
+   * 桌宠是独立窗口，收不到窗口外的鼠标事件，眼睛要跨屏幕跟着转就得靠这个。
+   * 按标签定向订阅：后端只推给桌宠窗口，不去打扰别的窗口。
+   */
+  async onPetCursor(handler: (pos: PetCursor) => void): Promise<Unsubscribe> {
+    if (!isTauri) return () => {}
+    return listen<PetCursor>(
+      'pet-cursor',
+      (e) => handler(e.payload),
+      { target: currentWindowLabel() ?? undefined },
+    )
+  },
+
   // ─────────────── 窗口 ───────────────
 
   setForm: (form: Form) => call<void>('set_form', { form }),
@@ -92,6 +114,9 @@ export const api = {
     call<void>('resize_float', { width, height }),
   /** 用户开始亲手拖动悬浮窗：之后的位置变化才需要贴边吸附和记忆 */
   beginDrag: () => call<void>('begin_float_drag'),
+  /** 用户开始亲手拖动桌宠：停下之后记住位置 */
+  beginPetDrag: () => call<boolean>('begin_pet_drag'),
+  openPetMenu: (x: number, y: number) => call<void>('open_pet_menu', { x, y }),
   toggleFloatVisible: () => call<boolean>('toggle_float_visible'),
   setFlexVisible: (visible: boolean) => call<void>('set_flex_visible', { visible }),
   /** 在鼠标位置弹出悬浮窗的右键菜单（独立小窗口） */
@@ -155,9 +180,11 @@ export const api = {
   openLogDir: () => call<void>('open_log_dir'),
   quit: () => call<void>('quit_app'),
 
+  /** 调试用：把一段文字写进应用日志 */
+  debugLog: (message: string) => call<void>('debug_log', { message }),
+
   /** 把本地文件路径转成页面里可用的地址（走资源协议） */
   fileUrl: (path: string) => (isTauri && path ? convertFileSrc(path) : ''),
-
   /** 弹出"另存为"对话框；用户取消时返回 null */
   async pickSavePath(filters: FileFilter[], defaultName: string): Promise<string | null> {
     if (!isTauri) return defaultName

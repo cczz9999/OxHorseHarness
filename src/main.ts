@@ -6,7 +6,7 @@ import { createPinia } from 'pinia'
 import { currentWindowLabel } from './api'
 import './styles/base.css'
 
-type WindowKind = 'float' | 'menu' | 'panel' | 'flex' | 'toast' | 'celebrate'
+type WindowKind = 'float' | 'menu' | 'panel' | 'flex' | 'toast' | 'celebrate' | 'pet'
 
 const ROOTS: Record<WindowKind, () => Promise<{ default: Component }>> = {
   float: () => import('./float/FloatRoot.vue'),
@@ -15,6 +15,7 @@ const ROOTS: Record<WindowKind, () => Promise<{ default: Component }>> = {
   flex: () => import('./flex/FlexRoot.vue'),
   toast: () => import('./overlay/ToastRoot.vue'),
   celebrate: () => import('./overlay/CelebrateRoot.vue'),
+  pet: () => import('./pet/PetRoot.vue'),
 }
 
 /** 桌面端看窗口标签；浏览器预览看 ?win= 参数 */

@@ -80,6 +80,11 @@ fn apply(app: &AppHandle, st: &Arc<App>, mut next: Settings, mode: Mode) -> Resu
             log_warn!("config", "同步窗口属性失败: {e}");
         }
     }
+    if prev.display.pet_enabled != next.display.pet_enabled {
+        if let Err(e) = windows::set_pet_visible(app, next.display.pet_enabled) {
+            log_warn!("config", "切换桌宠失败: {e}");
+        }
+    }
     if !next.system.time_sync && st.time_offset_ms.load(std::sync::atomic::Ordering::Relaxed) != 0 {
         st.time_offset_ms
             .store(0, std::sync::atomic::Ordering::Relaxed);

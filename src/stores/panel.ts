@@ -8,6 +8,7 @@ export type Section =
   | 'schedule'
   | 'payday'
   | 'float'
+  | 'pet'
   | 'theme'
   | 'reminder'
   | 'privacy'

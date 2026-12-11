@@ -390,6 +390,19 @@ pub struct Positions {
     pub card: Option<[i32; 2]>,
     pub mini: Option<[i32; 2]>,
     pub panel: Option<[i32; 2]>,
+    /// 桌宠窗口
+    pub pet: Option<[i32; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PetCharacter {
+    Claude,
+    Gpt,
+    Gemini,
+    #[default]
+    #[serde(other)]
+    Dafeiyu,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -410,6 +423,9 @@ pub struct Display {
     pub snap_to_edge: bool,
     /// 金额金色高亮
     pub gold_highlight: bool,
+    /// 显示独立桌宠窗口
+    pub pet_enabled: bool,
+    pub pet_character: PetCharacter,
     pub positions: Positions,
 }
 
@@ -428,6 +444,8 @@ impl Default for Display {
             always_on_top: true,
             snap_to_edge: true,
             gold_highlight: true,
+            pet_enabled: false,
+            pet_character: PetCharacter::default(),
             positions: Positions::default(),
         }
     }
@@ -812,5 +830,27 @@ mod tests {
         assert!(json["display"]["showItems"]["monthTotal"].is_boolean());
         let back: Settings = serde_json::from_value(json).unwrap();
         assert_eq!(back.salary.amount, s.salary.amount);
+    }
+
+    #[test]
+    fn pet_character_roundtrips_and_defaults_for_older_settings() {
+        for character in ["dafeiyu", "claude", "gpt", "gemini"] {
+            let input =
+                serde_json::json!({"display": {"petEnabled": true, "petCharacter": character}});
+            let settings: Settings = serde_json::from_value(input).unwrap();
+            let json = serde_json::to_value(settings).unwrap();
+            assert_eq!(json["display"]["petCharacter"], character);
+        }
+
+        for display in [
+            serde_json::json!({"petEnabled": true}),
+            serde_json::json!({"petEnabled": true, "petCharacter": "future-character"}),
+        ] {
+            let settings: Settings =
+                serde_json::from_value(serde_json::json!({"display": display})).unwrap();
+            let json = serde_json::to_value(settings).unwrap();
+            assert_eq!(json["display"]["petCharacter"], "dafeiyu");
+            assert_eq!(json["display"]["petEnabled"], true);
+        }
     }
 }
