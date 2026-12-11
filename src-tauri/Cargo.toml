@@ -1,6 +1,6 @@
 [package]
 name = "oxhorse-harness"
-version = "0.1.1"
+version = "0.2.0"
 description = "牛马搭子 OxHorseHarness · 实时工资挂件"
 authors = ["OxHorseHarness"]
 license = "MIT"
