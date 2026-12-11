@@ -876,12 +876,14 @@ fn create_celebrate_window(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let Some(monitor) = float_monitor(app) else {
-        return Ok(());
+        return Err("找不到显示金币雨的屏幕".into());
     };
     let win = borderless_cover(app, CELEBRATE, monitor)?;
     // 全屏动画不挡操作：点击穿透、不抢焦点
     let _ = win.set_ignore_cursor_events(true);
     let _ = win.set_focusable(false);
+    // WebView 若在窗口登记前已发出就绪信号，登记完成后补推一次。
+    flush_celebrate(app);
     // 兜底：动画万一没结束时 15 秒后自动关闭
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -909,8 +911,9 @@ fn flush_celebrate(app: &AppHandle) {
         inner.celebration.take()
     };
     if let Some(kind) = pending {
-        if let Err(e) = w.emit("celebrate", &kind) {
-            log_warn!("celebrate", "推送庆祝事件失败: {e}");
+        match w.emit("celebrate", &kind) {
+            Ok(()) => log_info!("celebrate", "播放金币雨 ({kind})"),
+            Err(e) => log_warn!("celebrate", "推送庆祝事件失败: {e}"),
         }
     }
 }

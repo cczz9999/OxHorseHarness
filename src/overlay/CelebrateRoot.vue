@@ -65,7 +65,11 @@ function play(kind: string): void {
       : kind === 'milestone' && index % 2 === 0
         ? 'star'
         : 'coin'
-  particles = Array.from({ length: count }, (_, index) => make(width, height, pick(index), true))
+  particles = Array.from({ length: count }, (_, index) => {
+    const particle = make(width, height, pick(index), true)
+    if (index < count / 4) particle.y = -Math.random() * 24
+    return particle
+  })
   startedAt = performance.now()
   last = startedAt
   cancelAnimationFrame(raf)
