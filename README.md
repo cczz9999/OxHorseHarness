@@ -185,6 +185,13 @@ pnpm dev
 内容伸出盒子、被裁掉的地方会画上红框，明细打印在控制台，也放在 `window.__oxhorseOverflow` 里；
 `window.__oxhorseWhy(元素)` 能查出是哪个下级把一块区域撑宽的。只想开自检、不改数据，用 `&audit=1`。
 
+README 里的截图也是用假数据生成的。改了界面之后跑一遍，会自己起开发服务器、
+用无头 Edge 按 2 倍像素重拍 `docs/screenshots/` 下的全部截图（需要本机装有 Microsoft Edge）：
+
+```powershell
+pnpm shots
+```
+
 ### 目录结构
 
 ```
@@ -200,7 +207,7 @@ src-tauri/              后端（Rust）
   src/ticker.rs         心跳线程：每秒重算，驱动提醒、落库、采样、界面推送
   src/windows.rs        窗口管理
   src/monitor.rs        摸鱼统计（前台应用采样）
-scripts/                工具脚本（生成图标、统一版本号、调试）
+scripts/                工具脚本（生成图标和 README 截图、统一版本号、调试、端到端回归）
 .github/workflows/      CI 与发版流程
 ```
 
