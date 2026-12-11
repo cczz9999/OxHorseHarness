@@ -32,8 +32,6 @@ pub struct ToastMsg {
     pub body: String,
     /// info | update
     pub kind: String,
-    /// 点击时用系统浏览器打开的地址
-    pub action_url: Option<String>,
 }
 
 const MARGIN: f64 = 16.0;
@@ -731,21 +729,19 @@ pub fn resize_menu(app: &AppHandle, width: f64, height: f64) -> Result<(), Strin
 // ─────────────── 气泡通知 ───────────────
 
 pub fn toast(app: &AppHandle, title: impl Into<String>, body: impl Into<String>) {
-    push_toast(app, "info", title.into(), body.into(), None);
+    push_toast(app, "info", title.into(), body.into());
 }
 
-/// 带"前往下载"按钮的更新提示
-pub fn toast_update(app: &AppHandle, title: String, body: String, url: String) {
-    push_toast(app, "update", title, body, Some(url));
+pub fn toast_update(app: &AppHandle, version: &str) {
+    push_toast(
+        app,
+        "update",
+        format!("发现新版本 {version}"),
+        "下载安装完成后会自动重启".into(),
+    );
 }
 
-fn push_toast(
-    app: &AppHandle,
-    kind: &str,
-    title: String,
-    body: String,
-    action_url: Option<String>,
-) {
+fn push_toast(app: &AppHandle, kind: &str, title: String, body: String) {
     let st = state(app);
     {
         let mut inner = lock(&st.inner);
@@ -761,14 +757,13 @@ fn push_toast(
             title,
             body,
             kind: kind.to_string(),
-            action_url,
         });
         while inner.toasts.len() > 4 {
             inner.toasts.pop_front();
         }
     }
     if app.get_webview_window(TOAST).is_some() {
-        flush_toasts(app);
+        flush_toasts(app, false);
         return;
     }
     // 建不出来就清空队列，免得提醒一直积压
@@ -807,45 +802,50 @@ fn create_toast_window(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// 气泡窗口加载完成后调用；返回是否确实有气泡要显示（没有的话前端会把自己关掉）
-pub fn toast_ready(app: &AppHandle) -> Result<bool, String> {
-    let queued = {
-        let st = state(app);
-        let mut inner = lock(&st.inner);
-        inner.toast_ready = true;
-        inner.toasts.len()
-    };
-    flush_toasts(app);
-    Ok(queued > 0)
+/// 气泡窗口首次就绪或播完一条后调用。
+pub fn toast_ready(app: &AppHandle) -> bool {
+    flush_toasts(app, true)
 }
 
-/// 取下一条气泡推给气泡窗口；返回队列里是否还有
-pub fn flush_toasts(app: &AppHandle) -> bool {
+/// 仅在窗口可接收时推送，返回这次是否发出了气泡。
+fn flush_toasts(app: &AppHandle, requested: bool) -> bool {
     let Some(w) = app.get_webview_window(TOAST) else {
         return false;
     };
     let st = state(app);
     let next = {
         let mut inner = lock(&st.inner);
-        if !inner.toast_ready {
-            return !inner.toasts.is_empty();
+        if !requested && !inner.toast_ready {
+            return false;
         }
-        inner.toasts.pop_front()
+        // 当前气泡播完前暂停推送，下载期间的提醒也留在队列中。
+        let msg = inner.toasts.pop_front();
+        inner.toast_ready = msg.is_none();
+        msg
     };
     match next {
         Some(msg) => {
-            let pending = lock(&st.inner).toasts.len();
             if let Err(e) = w.emit("toast", &msg) {
                 log_warn!("toast", "推送气泡失败: {e}");
+                lock(&st.inner).toast_ready = true;
+                return false;
             }
-            pending > 0
+            true
         }
         None => false,
     }
 }
 
 pub fn close_toast(app: &AppHandle) {
-    lock(&state(app).inner).toast_ready = false;
+    let st = state(app);
+    {
+        let mut inner = lock(&st.inner);
+        // 若前端请求关闭前已推送了新气泡，继续显示它。
+        if !inner.toast_ready {
+            return;
+        }
+        inner.toast_ready = false;
+    }
     if let Some(w) = app.get_webview_window(TOAST) {
         let _ = w.close();
     }

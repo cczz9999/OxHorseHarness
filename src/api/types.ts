@@ -414,5 +414,4 @@ export interface ToastMsg {
   title: string
   body: string
   kind: 'info' | 'update'
-  actionUrl: string | null
 }

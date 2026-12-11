@@ -45,8 +45,6 @@ let stopProgress: (() => void) | null = null
 onMounted(async () => {
   stopProgress = await api.onUpdateProgress((next) => {
     progress.value = next
-    // 后端确认已是最新时，把按钮从"更新中"恢复回来
-    if (next.stage === 'up_to_date') installing.value = false
   })
 })
 
@@ -87,7 +85,8 @@ async function installNow(): Promise<void> {
   updateError.value = ''
   progress.value = null
   try {
-    await api.installUpdateNow()
+    installing.value = await api.installUpdateNow()
+    if (!installing.value) await checkNow()
   } catch (error) {
     installing.value = false
     updateError.value = String(error)

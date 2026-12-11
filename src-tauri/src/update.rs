@@ -1,6 +1,6 @@
 //! 应用内更新：挑选与当前安装形态匹配的发布资产，下载、校验后静默安装。
 //!
-//! - 安装版（NSIS）：启动安装包 `/P /R /UPDATE`，被动完成并自动重启
+//! - 安装版（NSIS）：启动安装包 `/S /R /UPDATE`，静默完成并自动重启
 //! - 便携版：解压 zip 后原子替换 exe，新进程等旧进程退出再启动
 //!
 //! 所有下载都要求 SHA-256 与发布资产一致，校验失败不会执行安装。
@@ -95,21 +95,19 @@ fn safe_file_name(name: &str) -> String {
         .collect()
 }
 
-/// 检查、下载、校验并启动安装。成功后调用方会退出进程。
-pub fn install(app: &AppHandle) -> Result<(), String> {
+/// 检查、下载、校验并启动安装，返回是否即将重启。
+pub fn install(app: &AppHandle) -> Result<bool, String> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return Err("正在更新，请稍候".into());
     }
-    match install_inner(app) {
-        Ok(()) => Ok(()),
-        Err(e) => {
-            INSTALLING.store(false, Ordering::SeqCst);
-            Err(e)
-        }
+    let result = install_inner(app);
+    if !matches!(result, Ok(true)) {
+        INSTALLING.store(false, Ordering::SeqCst);
     }
+    result
 }
 
-fn install_inner(app: &AppHandle) -> Result<(), String> {
+fn install_inner(app: &AppHandle) -> Result<bool, String> {
     let (repo, portable) = {
         let st = state(app);
         let repo = read(&st.cfg).settings.system.update_repo.clone();
@@ -123,7 +121,7 @@ fn install_inner(app: &AppHandle) -> Result<(), String> {
     let release = net::latest_release(&repo)?;
     if !release.newer {
         emit(app, "up_to_date", 100.0, &release.tag);
-        return Ok(());
+        return Ok(false);
     }
 
     let asset = pick_asset(&release, portable)
@@ -169,8 +167,10 @@ fn install_inner(app: &AppHandle) -> Result<(), String> {
         let new_exe = extract_portable(&package, &extract_dir)?;
         relaunch_from(&new_exe)?;
     } else {
+        // 静默安装器可能先关闭旧进程，启动安装器前先写入实时数据。
+        crate::ticker::flush_on_exit(app);
         Command::new(&package)
-            .args(["/P", "/R", "/UPDATE"])
+            .args(["/S", "/R", "/UPDATE"])
             .spawn()
             .map_err(|e| format!("启动安装程序失败: {e}"))?;
     }
@@ -181,7 +181,7 @@ fn install_inner(app: &AppHandle) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(250));
         handle.exit(0);
     });
-    Ok(())
+    Ok(true)
 }
 
 /// 用系统自带的 tar.exe（Win10 1803+）解压 zip，零额外依赖

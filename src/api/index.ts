@@ -171,8 +171,8 @@ export const api = {
     call<ImportSummary>('import_backup', { path, password }),
   appInfo: () => call<AppInfo>('app_info'),
   checkUpdateNow: () => call<ReleaseInfo>('check_update_now'),
-  /** 下载并安装新版本；成功后应用会自动退出并重启 */
-  installUpdateNow: () => call<void>('install_update_now'),
+  /** 下载并安装新版本，返回是否即将重启 */
+  installUpdateNow: () => call<boolean>('install_update_now'),
   onUpdateProgress: (handler: (progress: UpdateProgress) => void) =>
     onEvent<UpdateProgress>('update-progress', handler),
   syncTimeNow: () => call<SyncResult>('sync_time_now'),

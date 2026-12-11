@@ -577,12 +577,7 @@ fn maybe_check_update(app: &AppHandle, st: &Arc<App>) {
 
     let handle = app.clone();
     std::thread::spawn(move || match net::latest_release(&repo) {
-        Ok(release) if release.newer => windows::toast_update(
-            &handle,
-            format!("发现新版本 {}", release.tag),
-            "点击前往 GitHub 下载".into(),
-            release.url,
-        ),
+        Ok(release) if release.newer => windows::toast_update(&handle, &release.tag),
         Ok(_) => {}
         Err(e) => log_warn!("update", "检查更新失败: {e}"),
     });
