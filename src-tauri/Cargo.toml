@@ -36,6 +36,13 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 # 更新检查 / 网络校时（同步、轻量）
 ureq = { version = "2", default-features = false, features = ["tls"] }
 
+# 应用内更新：安装包 SHA-256 校验
+sha2 = "0.10"
+
+# 便携版更新：等待旧进程退出（OpenProcess / WaitForSingleObject）
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
+
 # 加密备份：Argon2id 派生密钥 + AES-256-GCM
 aes-gcm = "0.10"
 argon2 = "0.5"

@@ -358,6 +358,8 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
       return done('2026-12-10 14:30:00 [INFO ] [app] 启动 v0.1.0-preview')
     case 'check_update_now':
       return Promise.reject('浏览器预览不支持检查更新')
+    case 'install_update_now':
+      return Promise.reject('浏览器预览不支持应用内更新')
     case 'open_external':
       window.open(String(args?.target), '_blank')
       return done(null)

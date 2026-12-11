@@ -26,6 +26,7 @@ mod state;
 mod ticker;
 mod timeutil;
 mod tray;
+mod update;
 mod windows;
 
 use std::path::{Path, PathBuf};
@@ -42,6 +43,8 @@ use crate::state::{App, Cfg, Inner, Paths};
 const PORTABLE_MARKER: &str = "portable.txt";
 
 pub fn run() {
+    handle_update_restart();
+
     let app = tauri::Builder::default()
         // 必须是第一个插件：重复启动时把已经运行的实例叫到前台
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -94,6 +97,7 @@ pub fn run() {
             commands::import_backup,
             commands::app_info,
             commands::check_update_now,
+            commands::install_update_now,
             commands::sync_time_now,
             commands::read_log_tail,
             commands::open_log_dir,
@@ -113,6 +117,43 @@ pub fn run() {
         tauri::RunEvent::Exit => ticker::flush_on_exit(handle),
         _ => {}
     });
+}
+
+/// 便携版自更新：新进程先等旧进程退出，再初始化。
+///
+/// 单实例插件在启动时就会抢互斥量，如果新进程不等，旧的实例会把"接替者"当成重复启动并退出。
+fn handle_update_restart() {
+    let args: Vec<String> = std::env::args().collect();
+    let value = |flag: &str| {
+        args.iter()
+            .position(|arg| arg == flag)
+            .and_then(|index| args.get(index + 1))
+            .cloned()
+    };
+
+    if let Some(pid) = value("--wait-pid").and_then(|s| s.parse::<u32>().ok()) {
+        wait_process_exit(pid, std::time::Duration::from_secs(30));
+    }
+    if let Some(old_exe) = value("--cleanup-old-exe") {
+        let _ = std::fs::remove_file(old_exe);
+    }
+}
+
+#[cfg(windows)]
+fn wait_process_exit(pid: u32, timeout: std::time::Duration) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Storage::FileSystem::SYNCHRONIZE;
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+
+    unsafe {
+        let handle = OpenProcess(SYNCHRONIZE, 0, pid);
+        if handle.is_null() {
+            return;
+        }
+        let millis = timeout.as_millis().min(i32::MAX as u128) as u32;
+        let _ = WaitForSingleObject(handle, millis);
+        let _ = CloseHandle(handle);
+    }
 }
 
 /// 数据放哪里：

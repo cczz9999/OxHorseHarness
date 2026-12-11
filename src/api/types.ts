@@ -377,6 +377,13 @@ export interface ReleaseInfo {
   newer: boolean
 }
 
+/** 应用内更新的进度事件 */
+export interface UpdateProgress {
+  stage: 'checking' | 'downloading' | 'verifying' | 'installing' | 'up_to_date'
+  percent: number
+  version: string
+}
+
 export interface SyncResult {
   /** 网络时间 − 本机时间（毫秒） */
   offsetMs: number

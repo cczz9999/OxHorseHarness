@@ -13,7 +13,7 @@ use crate::net::{self, ReleaseInfo, SyncResult};
 use crate::settings::{BackgroundKind, Form, ManualMode, Settings};
 use crate::state::{read, state, App};
 use crate::timeutil::fmt_date;
-use crate::{config, logging, platform, ticker, windows};
+use crate::{config, logging, platform, ticker, update, windows};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -415,6 +415,14 @@ pub async fn check_update_now(app: AppHandle) -> Result<ReleaseInfo, String> {
         return Err("还没有配置发布仓库".into());
     }
     tauri::async_runtime::spawn_blocking(move || net::latest_release(&repo))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 下载并安装新版本。成功后进程会在几百毫秒内退出并重启。
+#[tauri::command]
+pub async fn install_update_now(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || update::install(&app))
         .await
         .map_err(|e| e.to_string())?
 }

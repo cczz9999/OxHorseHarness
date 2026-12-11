@@ -1,9 +1,9 @@
 <script setup lang="ts">
 // 系统：开机自启、更新检查、网络校时、加密备份、诊断日志、重置
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 
 import { api } from '../../api'
-import type { ReleaseInfo, SyncResult } from '../../api/types'
+import type { ReleaseInfo, SyncResult, UpdateProgress } from '../../api/types'
 import AppBtn from '../../components/ui/AppBtn.vue'
 import AppField from '../../components/ui/AppField.vue'
 import AppIcon from '../../components/ui/AppIcon.vue'
@@ -36,8 +36,38 @@ const timeSync = model(() => s.value.system.timeSync, (v) =>
 
 // ─────────────── 更新 ───────────────
 const checking = ref(false)
+const installing = ref(false)
 const release = ref<ReleaseInfo | null>(null)
 const updateError = ref('')
+const progress = ref<UpdateProgress | null>(null)
+let stopProgress: (() => void) | null = null
+
+onMounted(async () => {
+  stopProgress = await api.onUpdateProgress((next) => {
+    progress.value = next
+    // 后端确认已是最新时，把按钮从"更新中"恢复回来
+    if (next.stage === 'up_to_date') installing.value = false
+  })
+})
+
+onUnmounted(() => stopProgress?.())
+
+const progressText = computed(() => {
+  const current = progress.value
+  if (!current) return ''
+  switch (current.stage) {
+    case 'checking':
+      return t('system.updateChecking')
+    case 'downloading':
+      return t('system.updateDownloading', { percent: Math.round(current.percent) })
+    case 'verifying':
+      return t('system.updateVerifying')
+    case 'installing':
+      return t('system.updateInstalling')
+    default:
+      return ''
+  }
+})
 
 async function checkNow(): Promise<void> {
   checking.value = true
@@ -49,6 +79,18 @@ async function checkNow(): Promise<void> {
     updateError.value = String(error)
   } finally {
     checking.value = false
+  }
+}
+
+async function installNow(): Promise<void> {
+  installing.value = true
+  updateError.value = ''
+  progress.value = null
+  try {
+    await api.installUpdateNow()
+  } catch (error) {
+    installing.value = false
+    updateError.value = String(error)
   }
 }
 
@@ -208,6 +250,13 @@ async function resetAll(): Promise<void> {
           <button type="button" class="assets__link" @click="openRelease(release.url)">
             {{ t('system.releaseNotes') }}
           </button>
+          <div class="actions">
+            <AppBtn variant="primary" :disabled="installing" @click="installNow">
+              <AppIcon name="download" :size="14" />
+              {{ installing ? t('system.updating') : t('system.installNow') }}
+            </AppBtn>
+          </div>
+          <p v-if="installing && progressText" class="progress">{{ progressText }}</p>
         </template>
         <template v-else>{{ t('system.upToDate', { tag: release.tag }) }}</template>
       </div>
@@ -357,6 +406,12 @@ async function resetAll(): Promise<void> {
   flex-wrap: wrap;
   gap: 0.5rem;
   padding: 0.5rem 0;
+}
+
+.progress {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.8125rem;
 }
 
 .card--danger {

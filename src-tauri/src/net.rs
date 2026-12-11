@@ -1,10 +1,13 @@
 //! 应用里仅有的两处联网：检查 GitHub Releases 更新、网络校时。
 //! 都可以在设置里关闭；失败只记日志，绝不打扰用户，也不上报任何信息。
 
+use std::io::{Read, Write};
+use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
@@ -49,10 +52,10 @@ pub struct SyncResult {
     pub applied: bool,
 }
 
-fn agent(proxy: Option<String>) -> ureq::Agent {
+fn agent_with_timeout(proxy: Option<String>, timeout: Duration) -> ureq::Agent {
     let mut builder = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
-        .timeout(Duration::from_secs(20))
+        .timeout(timeout)
         .user_agent(concat!("OxHorseHarness/", env!("CARGO_PKG_VERSION")));
     if let Some(p) = proxy {
         if let Ok(proxy) = ureq::Proxy::new(p) {
@@ -60,6 +63,10 @@ fn agent(proxy: Option<String>) -> ureq::Agent {
         }
     }
     builder.build()
+}
+
+fn agent(proxy: Option<String>) -> ureq::Agent {
+    agent_with_timeout(proxy, Duration::from_secs(20))
 }
 
 /// 读取 Windows 系统代理设置（跟随系统，国内网络环境下更可能连得上）
@@ -96,15 +103,18 @@ fn system_proxy() -> Option<String> {
 }
 
 /// 依次尝试：系统代理 → 直连
-fn get(url: &str, accept: Option<&str>) -> Result<ureq::Response, String> {
-    let mut tries: Vec<Option<String>> = Vec::new();
+fn proxy_candidates() -> Vec<Option<String>> {
+    let mut tries = Vec::new();
     if let Some(p) = system_proxy() {
         tries.push(Some(p));
     }
     tries.push(None);
+    tries
+}
 
+fn get(url: &str, accept: Option<&str>) -> Result<ureq::Response, String> {
     let mut last = String::from("没有可用的网络连接");
-    for proxy in tries {
+    for proxy in proxy_candidates() {
         let mut req = agent(proxy).get(url);
         if let Some(a) = accept {
             req = req.set("Accept", a);
@@ -114,6 +124,65 @@ fn get(url: &str, accept: Option<&str>) -> Result<ureq::Response, String> {
             Err(e) => last = e.to_string(),
         }
     }
+    Err(last)
+}
+
+/// 读取一个小文本接口（发布校验文件等）
+pub fn fetch_text(url: &str) -> Result<String, String> {
+    get(url, None)?
+        .into_string()
+        .map_err(|e| format!("读取发布信息失败: {e}"))
+}
+
+/// 下载到文件，边下边算 SHA-256，返回十六进制摘要。
+/// 依次尝试系统代理和直连；失败时删除半成品，不留下坏文件。
+pub fn download_to_file(
+    url: &str,
+    dest: &Path,
+    mut on_progress: impl FnMut(u64),
+) -> Result<String, String> {
+    let mut last = String::from("没有可用的网络连接");
+    for proxy in proxy_candidates() {
+        let _ = std::fs::remove_file(dest);
+        let file = match std::fs::File::create(dest) {
+            Ok(file) => file,
+            Err(e) => return Err(format!("创建下载文件失败: {e}")),
+        };
+        let download = (|| -> Result<String, String> {
+            let resp = agent_with_timeout(proxy, Duration::from_secs(900))
+                .get(url)
+                .call()
+                .map_err(|e| e.to_string())?;
+            let mut reader = resp.into_reader();
+            let mut writer = std::io::BufWriter::new(file);
+            let mut hasher = Sha256::new();
+            let mut total = 0u64;
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = reader
+                    .read(&mut buf)
+                    .map_err(|e| format!("下载中断: {e}"))?;
+                if n == 0 {
+                    break;
+                }
+                writer
+                    .write_all(&buf[..n])
+                    .map_err(|e| format!("写入下载文件失败: {e}"))?;
+                hasher.update(&buf[..n]);
+                total += n as u64;
+                on_progress(total);
+            }
+            writer
+                .flush()
+                .map_err(|e| format!("写入下载文件失败: {e}"))?;
+            Ok(format!("{:x}", hasher.finalize()))
+        })();
+        match download {
+            Ok(hash) => return Ok(hash),
+            Err(e) => last = e,
+        }
+    }
+    let _ = std::fs::remove_file(dest);
     Err(last)
 }
 
