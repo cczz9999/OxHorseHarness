@@ -35,6 +35,15 @@ jobs:
         run: |
           set -euo pipefail
 
+          # 先验证令牌本身：拿不到账号信息就说明令牌无效，直接把 Gitee 的响应打出来
+          who="$(curl -sS --max-time 20 "https://gitee.com/api/v5/user?access_token=${GITEE_TOKEN}")"
+          login="$(printf '%s' "$who" | jq -r '.login // empty')"
+          if [ -z "$login" ]; then
+            echo "::error::Gitee 令牌无效（/api/v5/user 返回）：${who}"
+            exit 1
+          fi
+          echo "令牌属于 Gitee 账号：${login}"
+
           # 从 GitHub 拿发行版信息（release 事件和手动触发统一走按标签查询，简单一致）
           release="$(curl -fsSL --retry 3 \
             -H "Authorization: token ${GH_TOKEN}" \
@@ -44,7 +53,7 @@ jobs:
           echo "同步 ${TAG}（${name}）"
 
           # Gitee 侧：已有同名发行版就复用（幂等，重复跑不会传重），没有就创建
-          existing="$(curl -fsSL "${GITEE_API}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}")" \
+          existing="$(curl -sS --max-time 20 "${GITEE_API}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}")" \
             || existing=""
           release_id="$(printf '%s' "$existing" | jq -r '.id // empty')"
           if [ -z "$release_id" ]; then
@@ -54,11 +63,15 @@ jobs:
               --arg name "$name" \
               --argjson body "$body" \
               '{tag_name: $tag_name, name: $name, body: $body, prerelease: false}')"
-            created="$(curl -fsSL --retry 3 -X POST \
+            created="$(curl -sS --retry 3 -X POST \
               -H 'Content-Type: application/json;charset=UTF-8' \
               -d "$payload" \
               "${GITEE_API}/releases?access_token=${GITEE_TOKEN}")"
-            release_id="$(printf '%s' "$created" | jq -r '.id')"
+            release_id="$(printf '%s' "$created" | jq -r '.id // empty')"
+            if [ -z "$release_id" ]; then
+              echo "::error::创建发行版失败，Gitee 响应：${created}"
+              exit 1
+            fi
             echo "已创建，发行版 ID：${release_id}"
           else
             echo "Gitee 上已存在（ID ${release_id}），只补缺失的附件"
