@@ -1,0 +1,84 @@
+name: Sync release to Gitee
+
+# GitHub Release 发布后，自动把发行版说明和安装包镜像到 Gitee 发行版，
+# 国内用户不用代理也能直接下载。也可以手动触发，给指定的标签补传（比如刚配好 Secret 之后的历史版本）。
+# 需要在仓库 Settings → Secrets and variables → Actions 里配置 GITEE_TOKEN（Gitee 私人令牌，勾 projects 权限）。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要同步的标签（如 v0.3.3）'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-gitee-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 镜像发行版到 Gitee
+    runs-on: ubuntu-latest
+    steps:
+      - name: 同步发行版与附件
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_API: https://gitee.com/api/v5/repos/chenxi1997ao/ox-horse-harness
+        run: |
+          set -euo pipefail
+
+          # 从 GitHub 拿发行版信息（release 事件和手动触发统一走按标签查询，简单一致）
+          release="$(curl -fsSL --retry 3 \
+            -H "Authorization: token ${GH_TOKEN}" \
+            "https://api.github.com/repos/${GH_REPO}/releases/tags/${TAG}")"
+          name="$(printf '%s' "$release" | jq -r '.name // .tag_name')"
+          body="$(printf '%s' "$release" | jq '.body // ""')"
+          echo "同步 ${TAG}（${name}）"
+
+          # Gitee 侧：已有同名发行版就复用（幂等，重复跑不会传重），没有就创建
+          existing="$(curl -fsSL "${GITEE_API}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}")" \
+            || existing=""
+          release_id="$(printf '%s' "$existing" | jq -r '.id // empty')"
+          if [ -z "$release_id" ]; then
+            echo "Gitee 上还没有这个发行版，创建"
+            payload="$(jq -n \
+              --arg tag_name "$TAG" \
+              --arg name "$name" \
+              --argjson body "$body" \
+              '{tag_name: $tag_name, name: $name, body: $body, prerelease: false}')"
+            created="$(curl -fsSL --retry 3 -X POST \
+              -H 'Content-Type: application/json;charset=UTF-8' \
+              -d "$payload" \
+              "${GITEE_API}/releases?access_token=${GITEE_TOKEN}")"
+            release_id="$(printf '%s' "$created" | jq -r '.id')"
+            echo "已创建，发行版 ID：${release_id}"
+          else
+            echo "Gitee 上已存在（ID ${release_id}），只补缺失的附件"
+          fi
+
+          # 逐个上传 GitHub 的产物，同名跳过
+          uploaded="$(curl -fsSL "${GITEE_API}/releases/${release_id}/attach_files?access_token=${GITEE_TOKEN}" \
+            | jq -r '.[].name')"
+          printf '%s\n' "$release" | jq -r '.assets[].browser_download_url' | while read -r url; do
+            file="$(basename "$url")"
+            if printf '%s\n' "$uploaded" | grep -qx "$file"; then
+              echo "跳过（已存在）：${file}"
+              continue
+            fi
+            echo "上传：${file}"
+            curl -fsSL --retry 3 --retry-delay 5 -o "$file" \
+              -H "Authorization: token ${GH_TOKEN}" "$url"
+            curl -fsSL --retry 3 --retry-delay 5 -X POST \
+              "${GITEE_API}/releases/${release_id}/attach_files?access_token=${GITEE_TOKEN}" \
+              -F "file=@${file}"
+            rm -f "$file"
+          done
+
+          echo "完成：https://gitee.com/chenxi1997ao/ox-horse-harness/releases/tag/${TAG}"
