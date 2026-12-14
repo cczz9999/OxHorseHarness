@@ -16,6 +16,7 @@ import type {
   AppInfo,
   AppUsage,
   DayRecord,
+  DayOverride,
   Form,
   HideMode,
   ImportSummary,
@@ -151,6 +152,7 @@ export const api = {
   // ─────────────── 历史与摸鱼 ───────────────
 
   getDaily: (from: string, to: string) => call<DayRecord[]>('get_daily', { from, to }),
+  fetchHolidays: (year: number) => call<Record<string, DayOverride>>('fetch_holidays', { year }),
   getAppUsage: (date: string) => call<AppUsage[]>('get_app_usage', { date }),
   getAppUsageRange: (from: string, to: string) =>
     call<AppUsage[]>('get_app_usage_range', { from, to }),

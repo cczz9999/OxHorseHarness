@@ -216,6 +216,11 @@ export const zhCN: Dict = {
   'calendar.legend.extraWork': '标记为上班',
   'calendar.hint': '点日期循环切换：默认 → 请假 → 休息',
   'calendar.restSetting': '休息制度设置',
+  'calendar.holidaysImport': '导入 {year} 年节假日',
+  'calendar.holidaysImporting': '正在导入节假日…',
+  'calendar.holidaysHint': '获取中国大陆节假日和调休补班，只添加未来尚未标记的日期。',
+  'calendar.holidaysImported': '已导入 {year} 年 {count} 天放假及补班安排。',
+  'calendar.holidaysNoChanges': '{year} 年没有可新增的节假日或补班日期。',
   'calendar.today': '今天',
 
   // ─────────────── 心愿单 ───────────────
@@ -521,7 +526,7 @@ export const zhCN: Dict = {
   'about.portable': '便携版',
   'about.promises': '我们对你的承诺',
   'about.promise.local': '无账号、无遥测，所有数据只保存在这台电脑上',
-  'about.promise.network': '默认零联网；只有更新检查和网络校时会联网，而且都可以关闭',
+  'about.promise.network': '更新检查和网络校时可以关闭，节假日只在手动导入时联网。',
   'about.promise.recalc': '金额永远按当前时间重算，而不是逐秒累加——电脑休眠再唤醒也不会有误差',
   'about.promise.monitor': '摸鱼统计只记录进程名和时长，不截屏、不读取窗口内容',
   'about.project': '项目主页',

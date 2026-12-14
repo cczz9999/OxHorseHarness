@@ -211,6 +211,15 @@ pub fn get_daily(app: AppHandle, from: String, to: String) -> Result<Vec<DayReco
     state(&app).db.daily_range(&from, &to)
 }
 
+#[tauri::command]
+pub async fn fetch_holidays(
+    year: i32,
+) -> Result<std::collections::BTreeMap<String, crate::settings::DayOverride>, String> {
+    tauri::async_runtime::spawn_blocking(move || net::fetch_holidays(year))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 fn today_text(st: &Arc<App>) -> String {
     fmt_date(st.now().date_naive())
 }

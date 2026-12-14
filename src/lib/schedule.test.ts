@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { defaultSettings } from '../api/defaults'
 import type { Schedule } from '../api/types'
-import { isoWeek, nextOverride, patternWorks, resolveDay, thisSaturday } from './schedule'
+import { isoWeek, nextOverride, patternWorks, resolveDay, thisSaturday, unmarkedHolidays } from './schedule'
 
 function schedule(patch: Partial<Schedule> = {}): Schedule {
   return { ...defaultSettings().schedule, ...patch }
@@ -68,6 +68,24 @@ describe('手动标记', () => {
     const s = schedule({ dayOverrides: { '2026-12-09': 'leave' } })
     expect(nextOverride(s, '2026-12-10')).toEqual({ '2026-12-09': 'leave', '2026-12-10': 'leave' })
   })
+})
+
+it('节假日导入保留历史和手动标记，重复导入没有改动', () => {
+  const original = schedule({ dayOverrides: { '2027-01-02': 'leave' } })
+  const dates = {
+    '2026-12-25': 'rest',
+    '2026-12-31': 'rest',
+    '2027-01-01': 'rest',
+    '2027-01-02': 'rest',
+    '2027-01-31': 'work',
+  } as const
+  const added = unmarkedHolidays(original, dates, '2026-12-31')
+  expect(added).toEqual({ '2027-01-01': 'rest', '2027-01-31': 'work' })
+
+  const merged = { ...original, dayOverrides: { ...original.dayOverrides, ...added } }
+  expect(resolveDay(merged, '2027-01-02')).toBe('leave')
+  expect(resolveDay(merged, '2027-01-31')).toBe('work')
+  expect(unmarkedHolidays(merged, dates, '2026-12-31')).toEqual({})
 })
 
 describe('周', () => {

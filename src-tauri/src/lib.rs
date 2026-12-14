@@ -89,6 +89,7 @@ pub fn run() {
             commands::celebrate_ready,
             commands::celebrate_done,
             commands::get_daily,
+            commands::fetch_holidays,
             commands::get_app_usage,
             commands::get_app_usage_range,
             commands::take_yesterday_brief,

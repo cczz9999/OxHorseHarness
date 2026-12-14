@@ -1,15 +1,18 @@
-//! 应用里仅有的两处联网：检查 GitHub Releases 更新、网络校时。
-//! 都可以在设置里关闭；失败只记日志，绝不打扰用户，也不上报任何信息。
+//! 联网功能：检查更新、网络校时和按需获取节假日。
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
-use serde::Serialize;
+use chrono::{DateTime, Datelike, Utc};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
+
+use crate::settings::DayOverride;
+use crate::timeutil::{fmt_date, parse_date};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -132,6 +135,82 @@ pub fn fetch_text(url: &str) -> Result<String, String> {
     get(url, None)?
         .into_string()
         .map_err(|e| format!("读取发布信息失败: {e}"))
+}
+
+/// holiday-cn 按年整理国务院办公厅公布的放假、调休日期。
+pub fn fetch_holidays(year: i32) -> Result<BTreeMap<String, DayOverride>, String> {
+    if !(2000..=9999).contains(&year) {
+        return Err("请选择有效的节假日年份".into());
+    }
+    let url =
+        format!("https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/{year}.json");
+    let response = get(&url, Some("application/json"))
+        .map_err(|e| format!("无法获取 {year} 年节假日数据：{e}"))?;
+    parse_holidays(response.into_reader().take(64 * 1024 + 1), year)
+}
+
+fn parse_holidays(
+    mut reader: impl Read,
+    year: i32,
+) -> Result<BTreeMap<String, DayOverride>, String> {
+    #[derive(Deserialize)]
+    struct Calendar {
+        year: i32,
+        days: Vec<Holiday>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Holiday {
+        date: String,
+        is_off_day: bool,
+    }
+    let mut body = Vec::new();
+    reader.read_to_end(&mut body).map_err(|e| e.to_string())?;
+    if body.len() > 64 * 1024 {
+        return Err("节假日数据超过大小限制".into());
+    }
+    let calendar: Calendar =
+        serde_json::from_slice(&body).map_err(|e| format!("节假日数据格式无效：{e}"))?;
+    if calendar.year != year || calendar.days.is_empty() {
+        return Err(format!("{year} 年节假日数据不完整"));
+    }
+    let mut dates = BTreeMap::new();
+    for day in calendar.days {
+        let date = parse_date(&day.date)
+            .filter(|date| date.year() == year && fmt_date(*date) == day.date)
+            .ok_or_else(|| "节假日数据包含无效日期".to_string())?;
+        let kind = if day.is_off_day {
+            DayOverride::Rest
+        } else {
+            DayOverride::Work
+        };
+        if dates.insert(fmt_date(date), kind).is_some() {
+            return Err("节假日数据包含重复日期".into());
+        }
+    }
+    Ok(dates)
+}
+
+#[cfg(test)]
+mod holiday_tests {
+    use super::*;
+
+    #[test]
+    fn reads_holidays_and_makeup_workdays() {
+        let body = br#"{"year":2027,"days":[{"date":"2027-02-05","isOffDay":true},{"date":"2027-02-14","isOffDay":false}]}"#;
+        let dates = parse_holidays(body.as_slice(), 2027).unwrap();
+        assert_eq!(dates["2027-02-05"], DayOverride::Rest);
+        assert_eq!(dates["2027-02-14"], DayOverride::Work);
+        assert!(parse_holidays(body.as_slice(), 2028).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_or_duplicate_dates() {
+        let invalid = br#"{"year":2027,"days":[{"date":"2027-02-30","isOffDay":true}]}"#;
+        let duplicate = br#"{"year":2027,"days":[{"date":"2027-02-05","isOffDay":true},{"date":"2027-02-05","isOffDay":false}]}"#;
+        assert!(parse_holidays(invalid.as_slice(), 2027).is_err());
+        assert!(parse_holidays(duplicate.as_slice(), 2027).is_err());
+    }
 }
 
 /// 下载到文件，边下边算 SHA-256，返回十六进制摘要。

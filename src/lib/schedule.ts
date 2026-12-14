@@ -67,6 +67,17 @@ export function nextOverride(schedule: Schedule, text: string): Schedule['dayOve
   return overrides
 }
 
+/** 导入未来尚未标记的日期，保留用户排班和已经产生的计薪记录。 */
+export function unmarkedHolidays(
+  schedule: Schedule,
+  dates: Schedule['dayOverrides'],
+  today: string,
+): Schedule['dayOverrides'] {
+  return Object.fromEntries(
+    Object.entries(dates).filter(([date]) => date > today && !Object.hasOwn(schedule.dayOverrides, date)),
+  )
+}
+
 /** 本周周六的日期 */
 export function thisSaturday(today: string): string {
   const date = parseDate(today)

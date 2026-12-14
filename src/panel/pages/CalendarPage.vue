@@ -9,7 +9,8 @@ import AppIcon from '../../components/ui/AppIcon.vue'
 import { t } from '../../i18n'
 import { formatCompactAmount, formatMoney, parseDate, toDateText } from '../../lib/format'
 import { monthGrid } from '../../lib/stats'
-import { nextOverride, patternWorks, resolveDay, type ResolvedDay } from '../../lib/schedule'
+import { nextOverride, patternWorks, resolveDay, unmarkedHolidays, type ResolvedDay } from '../../lib/schedule'
+import { useFeedbackStore } from '../../stores/feedback'
 import { useLiveStore } from '../../stores/live'
 import { usePanelStore } from '../../stores/panel'
 import { useSettingsStore } from '../../stores/settings'
@@ -17,11 +18,16 @@ import { useSettingsStore } from '../../stores/settings'
 const live = useLiveStore()
 const settings = useSettingsStore()
 const panel = usePanelStore()
+const feedback = useFeedbackStore()
 
 const today = computed(() => live.snap?.date ?? toDateText(new Date()))
 const schedule = computed(() => settings.settings?.schedule)
 
 const view = ref({ year: 0, month: 0 })
+const importingHolidays = ref(false)
+const canImportHolidays = computed(() =>
+  Boolean(schedule.value) && view.value.year >= parseDate(today.value).getFullYear(),
+)
 
 watch(
   today,
@@ -61,10 +67,44 @@ function overrideOf(date: string): DayOverride | undefined {
 /** 点击循环：默认 → 请假 → 休息（休息日则是 → 上班） */
 function clickDay(date: string): void {
   if (!schedule.value) return
-  const overrides = nextOverride(settings.settings!.schedule, date)
   void settings.save((draft) => {
-    draft.schedule.dayOverrides = overrides
+    draft.schedule.dayOverrides = nextOverride(draft.schedule, date)
   })
+}
+
+async function importHolidays(): Promise<void> {
+  if (!canImportHolidays.value || importingHolidays.value) return
+  const year = view.value.year
+  importingHolidays.value = true
+  try {
+    const dates = await api.fetchHolidays(year)
+    const current = schedule.value
+    if (!current) return
+    if (Object.keys(unmarkedHolidays(current, dates, today.value)).length === 0) {
+      feedback.push(t('calendar.holidaysNoChanges', { year }))
+      return
+    }
+
+    let added: Record<string, DayOverride> = {}
+    await settings.save((draft) => {
+      added = unmarkedHolidays(draft.schedule, dates, today.value)
+      Object.assign(draft.schedule.dayOverrides, added)
+    })
+    const saved = schedule.value?.dayOverrides
+    const entries = Object.entries(added)
+    if (entries.every(([date, kind]) => saved?.[date] === kind)) {
+      feedback.push(
+        entries.length
+          ? t('calendar.holidaysImported', { year, count: entries.length })
+          : t('calendar.holidaysNoChanges', { year }),
+        entries.length ? 'success' : 'info',
+      )
+    }
+  } catch (error) {
+    feedback.push(String(error), 'error')
+  } finally {
+    importingHolidays.value = false
+  }
 }
 
 const scheduled = computed(() => {
@@ -122,13 +162,24 @@ const MARKS: Record<DayOverride, { text: string; cls: string }> = {
         <h2 class="section-title">{{ t('nav.calendar') }}</h2>
         <p class="section-desc">{{ t('calendar.desc') }}</p>
       </div>
-      <AppBtn
-        v-if="schedule?.restSystem === 'custom'"
-        size="sm"
-        @click="panel.go('settings', 'schedule')"
-      >
-        {{ t('calendar.restSetting') }}
-      </AppBtn>
+      <div class="calendar__actions">
+        <AppBtn
+          v-if="canImportHolidays"
+          size="sm"
+          :disabled="importingHolidays"
+          :title="t('calendar.holidaysHint')"
+          @click="importHolidays"
+        >
+          {{ importingHolidays ? t('calendar.holidaysImporting') : t('calendar.holidaysImport', { year: view.year }) }}
+        </AppBtn>
+        <AppBtn
+          v-if="schedule?.restSystem === 'custom'"
+          size="sm"
+          @click="panel.go('settings', 'schedule')"
+        >
+          {{ t('calendar.restSetting') }}
+        </AppBtn>
+      </div>
     </header>
 
     <div class="card">
@@ -209,6 +260,13 @@ const MARKS: Record<DayOverride, { text: string; cls: string }> = {
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
+}
+
+.calendar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .card__head {
