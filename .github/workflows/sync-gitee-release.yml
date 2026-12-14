@@ -2,7 +2,8 @@ name: Sync release to Gitee
 
 # GitHub Release 发布后，自动把发行版说明和安装包镜像到 Gitee 发行版，
 # 国内用户不用代理也能直接下载。也可以手动触发，给指定的标签补传（比如刚配好 Secret 之后的历史版本）。
-# 需要在仓库 Settings → Secrets and variables → Actions 里配置 GITEE_TOKEN（Gitee 私人令牌，勾 projects 权限）。
+# 需要在仓库 Settings → Secrets and variables → Actions 里配置 Gitee 私人令牌（勾 projects 权限），
+# 名字用 GITEE_TOKEN 或 OX 都可以。
 on:
   release:
     types: [published]
@@ -29,7 +30,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN || secrets.OX }}
           GITEE_API: https://gitee.com/api/v5/repos/chenxi1997ao/ox-horse-harness
         run: |
           set -euo pipefail
