@@ -58,11 +58,16 @@ jobs:
           release_id="$(printf '%s' "$existing" | jq -r '.id // empty')"
           if [ -z "$release_id" ]; then
             echo "Gitee 上还没有这个发行版，创建"
+            # Gitee 创建发行版必须给 target_commitish（GitHub 不强制）：取标签指向的提交
+            sha="$(curl -fsSL --retry 3 \
+              -H "Authorization: token ${GH_TOKEN}" \
+              "https://api.github.com/repos/${GH_REPO}/commits/${TAG}" | jq -r '.sha')"
             payload="$(jq -n \
               --arg tag_name "$TAG" \
               --arg name "$name" \
               --argjson body "$body" \
-              '{tag_name: $tag_name, name: $name, body: $body, prerelease: false}')"
+              --arg target_commitish "$sha" \
+              '{tag_name: $tag_name, name: $name, body: $body, target_commitish: $target_commitish, prerelease: false}')"
             created="$(curl -sS --retry 3 -X POST \
               -H 'Content-Type: application/json;charset=UTF-8' \
               -d "$payload" \
