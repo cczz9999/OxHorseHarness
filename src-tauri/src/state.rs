@@ -87,11 +87,14 @@ pub struct Inner {
     pub pending_restore: bool,
     /// 主面板是否已经恢复过记忆位置
     pub panel_placed: bool,
+    /// 健康提醒（久坐、护眼、喝水）各自的计时
+    pub health: crate::health::HealthState,
 }
 
 impl Default for Inner {
     fn default() -> Self {
         Self {
+            health: crate::health::HealthState::default(),
             date: None,
             history: Vec::new(),
             past: PastEarns::default(),

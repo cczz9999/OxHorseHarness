@@ -1,9 +1,10 @@
 // 配置 store。后端是唯一的真相来源：这里只持有一份副本，任何修改都整份提交给后端。
 import { defineStore } from 'pinia'
-import { computed, shallowRef, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 
 import { api } from '../api'
 import type { Settings } from '../api/types'
+import { setLang } from '../i18n'
 import { useFeedbackStore } from './feedback'
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -12,12 +13,18 @@ export const useSettingsStore = defineStore('settings', () => {
   const ready = computed(() => settings.value !== null)
   const loadError = ref('')
 
+  /** 配置的每一次更新都从这里进来：顺带把界面语言切到配置里写的那一个 */
+  function apply(next: Settings): void {
+    setLang(next.system.language)
+    settings.value = next
+  }
+
   // 保存按顺序排队：连续两次修改时，第二次要基于第一次的结果，避免互相覆盖
   let queue: Promise<void> = Promise.resolve()
 
   async function load(): Promise<void> {
     try {
-      settings.value = await api.getSettings()
+      apply(await api.getSettings())
       loadError.value = ''
     } catch (error) {
       loadError.value = String(error)
@@ -32,11 +39,11 @@ export const useSettingsStore = defineStore('settings', () => {
       const draft = JSON.parse(JSON.stringify(current)) as Settings
       mutate(draft)
       try {
-        settings.value = await api.saveSettings(draft)
+        apply(await api.saveSettings(draft))
       } catch (error) {
         useFeedbackStore().push(String(error), 'error')
         // 回到后端的真实状态，避免界面停在一份没保存成功的配置上
-        settings.value = await api.getSettings()
+        apply(await api.getSettings())
       }
     })
     return queue
@@ -51,7 +58,7 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // 其它入口（托盘菜单、全局热键）改了配置时同步过来
   api.onSettingsChanged((next) => {
-    settings.value = next
+    apply(next)
   })
 
   return { settings, ready, loadError, load, save, patch }

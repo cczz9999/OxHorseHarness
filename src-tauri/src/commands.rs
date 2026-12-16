@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager};
 use crate::backup;
 use crate::db::{AppUsage, DayRecord};
 use crate::engine::{SalarySummary, Snapshot};
+use crate::i18n::{self, tr, tr_err};
 use crate::net::{self, ReleaseInfo, SyncResult};
 use crate::settings::{BackgroundKind, Form, ManualMode, Settings};
 use crate::state::{read, state, App};
@@ -272,6 +273,30 @@ pub fn get_app_usage_range(
     Ok(rows)
 }
 
+/// 一天里带薪摸鱼的时长与收入
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaidFish {
+    /// 摸鱼类应用在正常计薪时段里的秒数
+    pub seconds: i64,
+    pub income: f64,
+}
+
+/// 某一天带薪摸鱼了多久、换来多少钱。今天的数据以实时快照为准，这里只对过去的日子有意义
+#[tauri::command]
+pub fn paid_fish(app: AppHandle, date: String) -> Result<PaidFish, String> {
+    let Some(day) = crate::timeutil::parse_date(&date) else {
+        return Ok(PaidFish {
+            seconds: 0,
+            income: 0.0,
+        });
+    };
+    let st = state(&app);
+    let cfg = read(&st.cfg).clone();
+    let (seconds, income) = crate::monitor::paid_fish(&st, &cfg.engine, day);
+    Ok(PaidFish { seconds, income })
+}
+
 /// 把主面板收进托盘（等同于点主面板的关闭按钮）
 #[tauri::command]
 pub fn hide_panel(app: AppHandle) {
@@ -280,12 +305,28 @@ pub fn hide_panel(app: AppHandle) {
     }
 }
 
+/// 发起调用的那个窗口此刻显示着没有。页面自己是看不出来的：
+/// 窗口被 hide() 之后页面的 visibilityState 并不会变，所以页面启动时得来问一次
+#[tauri::command]
+pub fn window_visible(window: tauri::WebviewWindow) -> bool {
+    window.is_visible().unwrap_or(false)
+}
+
+/// 某一期（某一天、某个星期、某个月份）的自动弹窗该不该弹：记下的不是这一期才弹。
+///
+/// `recorded` 是上一次弹出的是哪一期。从没记过也算不弹——那是第一次运行，
+/// 或者刚从没有这个功能的版本升级上来：之前那些日子不是在这里过完的，数字是按默认工资补出来的。
+fn period_due(recorded: Option<&str>, current: &str) -> bool {
+    recorded.is_some_and(|key| key != current)
+}
+
 /// 零点后第一次打开主面板时弹"昨日账单"；同一天只弹一次
 #[tauri::command]
 pub fn take_yesterday_brief(app: AppHandle) -> Result<Option<DayRecord>, String> {
     let st = state(&app);
     let today = fmt_date(st.now().date_naive());
-    if read(&st.cfg).settings.system.last_brief_date.as_deref() == Some(today.as_str()) {
+    let recorded = read(&st.cfg).settings.system.last_brief_date.clone();
+    if recorded.as_deref() == Some(today.as_str()) {
         return Ok(None);
     }
     let yesterday = st
@@ -298,19 +339,57 @@ pub fn take_yesterday_brief(app: AppHandle) -> Result<Option<DayRecord>, String>
     config::update(&app, config::Mode::Quiet, |s| {
         s.system.last_brief_date = Some(today.clone())
     })?;
-    Ok(record.filter(|r| matches!(r.status.as_str(), "full" | "partial")))
+    // 第一次运行只记账不弹，从明天开始
+    Ok(if recorded.is_none() {
+        None
+    } else {
+        record.filter(|r| matches!(r.status.as_str(), "full" | "partial"))
+    })
+}
+
+/// 这次该弹的战报：周报（上一个完整的星期）、月报（上一个完整的月份）。同一期只弹一次
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodBriefs {
+    pub week: bool,
+    pub month: bool,
+}
+
+/// 面板获得焦点时调用：取走待弹的周报 / 月报，同时记下"这一期弹过了"。数字由前端按日期范围自己汇总
+#[tauri::command]
+pub fn take_period_briefs(app: AppHandle) -> Result<PeriodBriefs, String> {
+    let st = state(&app);
+    let today = st.now().date_naive();
+    let week_key = fmt_date(crate::timeutil::last_week_start(today));
+    let month_key = crate::timeutil::last_month_key(today);
+    let (recorded_week, recorded_month) = {
+        let sys = &read(&st.cfg).settings.system;
+        (sys.last_week_brief.clone(), sys.last_month_brief.clone())
+    };
+    let briefs = PeriodBriefs {
+        week: period_due(recorded_week.as_deref(), &week_key),
+        month: period_due(recorded_month.as_deref(), &month_key),
+    };
+    // 从没记过时也把这一期记下来，否则以后每一期都会被当成"第一次"
+    if briefs.week || briefs.month || recorded_week.is_none() || recorded_month.is_none() {
+        config::update(&app, config::Mode::Quiet, |s| {
+            s.system.last_week_brief = Some(week_key.clone());
+            s.system.last_month_brief = Some(month_key.clone());
+        })?;
+    }
+    Ok(briefs)
 }
 
 // ─────────────── 文件 ───────────────
 
 #[tauri::command]
 pub fn write_text_file(path: String, content: String) -> Result<(), String> {
-    std::fs::write(&path, content).map_err(|e| format!("写入文件失败: {e}"))
+    std::fs::write(&path, content).map_err(|e| tr_err("error.writeFile", e))
 }
 
 #[tauri::command]
 pub fn write_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
-    std::fs::write(&path, bytes).map_err(|e| format!("写入文件失败: {e}"))
+    std::fs::write(&path, bytes).map_err(|e| tr_err("error.writeFile", e))
 }
 
 #[tauri::command]
@@ -319,12 +398,12 @@ pub fn open_external(target: String) -> Result<(), String> {
     let is_url = target.starts_with("https://") || target.starts_with("http://");
     let is_path = Path::new(&target).exists();
     if !(is_url || is_path) {
-        return Err("只允许打开网页链接或已存在的本地路径".into());
+        return Err(tr("error.openExternal"));
     }
     if platform::open_external(&target) {
         Ok(())
     } else {
-        Err("打开失败".into())
+        Err(tr("error.openFailed"))
     }
 }
 
@@ -340,14 +419,14 @@ pub fn pick_background(app: AppHandle, source: String) -> Result<String, String>
     let kind = match ext.as_str() {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "avif" | "bmp" => BackgroundKind::Image,
         "mp4" | "webm" | "m4v" => BackgroundKind::Video,
-        _ => return Err("不支持的文件类型，请选择图片或 mp4 / webm 视频".into()),
+        _ => return Err(tr("error.backgroundType")),
     };
     let st = state(&app);
     clear_background_files(&st)?;
     let dir = &st.paths.bg_dir;
-    std::fs::create_dir_all(dir).map_err(|e| format!("创建背景目录失败: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| tr_err("error.bgDirCreate", e))?;
     let dest = dir.join(format!("bg.{ext}"));
-    std::fs::copy(src, &dest).map_err(|e| format!("复制背景文件失败: {e}"))?;
+    std::fs::copy(src, &dest).map_err(|e| tr_err("error.bgCopy", e))?;
     let path = dest.to_string_lossy().to_string();
     let saved = path.clone();
     config::update(&app, config::Mode::Full, |s| {
@@ -362,12 +441,12 @@ fn clear_background_files(st: &Arc<App>) -> Result<(), String> {
     match std::fs::read_dir(dir) {
         Ok(entries) => {
             for entry in entries.flatten() {
-                std::fs::remove_file(entry.path()).map_err(|e| format!("清理旧背景失败: {e}"))?;
+                std::fs::remove_file(entry.path()).map_err(|e| tr_err("error.bgClean", e))?;
             }
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("读取背景目录失败: {e}")),
+        Err(e) => Err(tr_err("error.bgReadDir", e)),
     }
 }
 
@@ -395,7 +474,7 @@ pub async fn export_backup(
         let settings = read(&st.cfg).settings.clone();
         let (daily, usage) = st.db.export_all()?;
         let data = backup::export(&settings, daily, usage, &password)?;
-        std::fs::write(&path, &data).map_err(|e| format!("写入备份文件失败: {e}"))?;
+        std::fs::write(&path, &data).map_err(|e| tr_err("error.backupWrite", e))?;
         Ok(data.len())
     })
     .await
@@ -409,7 +488,7 @@ pub async fn import_backup(
     password: String,
 ) -> Result<ImportSummary, String> {
     let backup = tauri::async_runtime::spawn_blocking(move || -> Result<backup::Backup, String> {
-        let data = std::fs::read(&path).map_err(|e| format!("读取备份文件失败: {e}"))?;
+        let data = std::fs::read(&path).map_err(|e| tr_err("error.backupRead", e))?;
         backup::import(&data, &password)
     })
     .await
@@ -427,6 +506,12 @@ pub async fn import_backup(
 
 // ─────────────── 系统 ───────────────
 
+/// 界面实际用的语言（"跟随系统"已经换算成具体的一门）。每个窗口启动时先问一次。
+#[tauri::command]
+pub fn ui_language() -> &'static str {
+    i18n::lang().code()
+}
+
 #[tauri::command]
 pub fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
@@ -440,7 +525,7 @@ pub fn app_info(app: AppHandle) -> AppInfo {
 pub async fn check_update_now(app: AppHandle) -> Result<ReleaseInfo, String> {
     let repo = read(&state(&app).cfg).settings.system.update_repo.clone();
     if repo.is_empty() {
-        return Err("还没有配置发布仓库".into());
+        return Err(tr("error.noUpdateRepo"));
     }
     tauri::async_runtime::spawn_blocking(move || net::latest_release(&repo))
         .await
@@ -473,7 +558,25 @@ pub fn read_log_tail() -> String {
 pub fn open_log_dir() -> Result<(), String> {
     match logging::log_dir() {
         Some(dir) if platform::open_external(&dir.to_string_lossy()) => Ok(()),
-        Some(_) => Err("打开日志目录失败".into()),
-        None => Err("日志目录尚未初始化".into()),
+        Some(_) => Err(tr("error.openLogDir")),
+        None => Err(tr("error.noLogDir")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::period_due;
+
+    #[test]
+    fn briefs_wait_for_a_period_that_ended_here() {
+        // 从没记过：第一次运行，或者刚升级上来，之前那些日子不补弹
+        assert!(!period_due(None, "2026-12-07"));
+        // 这一期已经弹过
+        assert!(!period_due(Some("2026-12-07"), "2026-12-07"));
+        // 过完了一个新的星期 / 月份
+        assert!(period_due(Some("2026-12-07"), "2026-12-14"));
+        // 同一条规则也管着"昨日账单"：今天弹过了就不再弹，明天再弹
+        assert!(!period_due(Some("2026-12-15"), "2026-12-15"));
+        assert!(period_due(Some("2026-12-15"), "2026-12-16"));
     }
 }

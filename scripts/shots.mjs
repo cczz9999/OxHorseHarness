@@ -53,6 +53,12 @@ const WISHES = [
   { id: "shot-2", name: "一把好键盘", price: 899, basis: "today" },
   { id: "shot-3", name: "周末去泡温泉", price: 680, basis: "month" },
 ];
+/** 英文界面的截图用的心愿：界面的其余文字是英文的，心愿名也换成英文 */
+const WISHES_EN = [
+  { id: "shot-1", name: "Switch 2", price: 3699, basis: "month" },
+  { id: "shot-2", name: "A really good keyboard", price: 899, basis: "today" },
+  { id: "shot-3", name: "A hot-spring weekend", price: 680, basis: "month" },
+];
 
 const cdp = createCdp(DEBUG_PORT, 30_000);
 let session = null;
@@ -143,13 +149,19 @@ async function save(file, clip) {
 
 // ─────────────── 悬浮窗 ───────────────
 
-async function floatShot(base, file, { state = "working", cat = false, menu = false } = {}) {
-  await goto(`${base}/?win=float&state=${state}`, ".fcard");
+async function floatShot(
+  base,
+  file,
+  { state = "working", cat = false, menu = false, lang = "zh-CN" } = {},
+) {
+  await goto(`${base}/?win=float&state=${state}&lang=${lang}`, ".fcard");
   await setViewport(FRAME.width, FRAME.height);
   await freeze();
+  // 农历只在中文界面里有
+  const items = { time: true, lunar: lang === "zh-CN", character: cat };
   await patchSettings(`(settings) => {
-    Object.assign(settings.display.showItems, ${JSON.stringify({ time: true, lunar: true, character: cat })})
-    settings.wish.items = ${JSON.stringify(WISHES)}
+    Object.assign(settings.display.showItems, ${JSON.stringify(items)})
+    settings.wish.items = ${JSON.stringify(lang === "en-US" ? WISHES_EN : WISHES)}
   }`);
   await evaluate(`(() => {
     document.body.style.background = ${JSON.stringify(BACKDROP)}
@@ -291,6 +303,8 @@ try {
   await floatShot(base, "float-card-overtime.jpg", { state: "overtime" });
   await floatShot(base, "float-card-cat.jpg", { cat: true });
   await floatShot(base, "float-menu.jpg", { menu: true });
+  await floatShot(base, "float-en.jpg", { lang: "en-US" });
+  await floatShot(base, "float-menu-en.jpg", { menu: true, lang: "en-US" });
 
   console.log("主面板");
   await panelShots(base);

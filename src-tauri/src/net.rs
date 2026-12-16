@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
+use crate::i18n::{tr, tr_err, trf};
 use crate::settings::DayOverride;
 use crate::timeutil::{fmt_date, parse_date};
 
@@ -116,7 +117,7 @@ fn proxy_candidates() -> Vec<Option<String>> {
 }
 
 fn get(url: &str, accept: Option<&str>) -> Result<ureq::Response, String> {
-    let mut last = String::from("没有可用的网络连接");
+    let mut last = tr("error.noNetwork");
     for proxy in proxy_candidates() {
         let mut req = agent(proxy).get(url);
         if let Some(a) = accept {
@@ -134,18 +135,22 @@ fn get(url: &str, accept: Option<&str>) -> Result<ureq::Response, String> {
 pub fn fetch_text(url: &str) -> Result<String, String> {
     get(url, None)?
         .into_string()
-        .map_err(|e| format!("读取发布信息失败: {e}"))
+        .map_err(|e| tr_err("error.releaseInfo", e))
 }
 
 /// holiday-cn 按年整理国务院办公厅公布的放假、调休日期。
 pub fn fetch_holidays(year: i32) -> Result<BTreeMap<String, DayOverride>, String> {
     if !(2000..=9999).contains(&year) {
-        return Err("请选择有效的节假日年份".into());
+        return Err(tr("error.holidayYear"));
     }
     let url =
         format!("https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/{year}.json");
-    let response = get(&url, Some("application/json"))
-        .map_err(|e| format!("无法获取 {year} 年节假日数据：{e}"))?;
+    let response = get(&url, Some("application/json")).map_err(|e| {
+        trf(
+            "error.holidayFetch",
+            &[("year", &year.to_string()), ("error", &e.to_string())],
+        )
+    })?;
     parse_holidays(response.into_reader().take(64 * 1024 + 1), year)
 }
 
@@ -167,25 +172,28 @@ fn parse_holidays(
     let mut body = Vec::new();
     reader.read_to_end(&mut body).map_err(|e| e.to_string())?;
     if body.len() > 64 * 1024 {
-        return Err("节假日数据超过大小限制".into());
+        return Err(tr("error.holidayLarge"));
     }
     let calendar: Calendar =
-        serde_json::from_slice(&body).map_err(|e| format!("节假日数据格式无效：{e}"))?;
+        serde_json::from_slice(&body).map_err(|e| tr_err("error.holidayFormat", e))?;
     if calendar.year != year || calendar.days.is_empty() {
-        return Err(format!("{year} 年节假日数据不完整"));
+        return Err(trf(
+            "error.holidayIncomplete",
+            &[("year", &year.to_string())],
+        ));
     }
     let mut dates = BTreeMap::new();
     for day in calendar.days {
         let date = parse_date(&day.date)
             .filter(|date| date.year() == year && fmt_date(*date) == day.date)
-            .ok_or_else(|| "节假日数据包含无效日期".to_string())?;
+            .ok_or_else(|| tr("error.holidayDate"))?;
         let kind = if day.is_off_day {
             DayOverride::Rest
         } else {
             DayOverride::Work
         };
         if dates.insert(fmt_date(date), kind).is_some() {
-            return Err("节假日数据包含重复日期".into());
+            return Err(tr("error.holidayDuplicate"));
         }
     }
     Ok(dates)
@@ -220,7 +228,7 @@ pub fn download_to_file(
     dest: &Path,
     mut on_progress: impl FnMut(u64),
 ) -> Result<String, String> {
-    let mut last = String::from("没有可用的网络连接");
+    let mut last = tr("error.noNetwork");
     for proxy in proxy_candidates() {
         let _ = std::fs::remove_file(dest);
         let file = match std::fs::File::create(dest) {

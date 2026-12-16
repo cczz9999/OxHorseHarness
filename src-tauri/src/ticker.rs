@@ -20,7 +20,11 @@ use crate::net::{self, SyncResult};
 use crate::settings::{Dnd, Settings};
 use crate::state::{lock, read, state, App, Cfg, UsageAcc, HISTORY_DAYS};
 use crate::timeutil::{epoch_ms, fmt_date, parse_date, parse_hm, Dt};
-use crate::{log_error, log_info, log_warn, monitor, windows};
+use crate::{
+    health,
+    i18n::{tr, trf},
+    log_error, log_info, log_warn, monitor, platform, windows,
+};
 
 const DAY: Days = Days::new(1);
 /// 每隔多少秒把今日数据落一次库
@@ -38,9 +42,13 @@ pub fn spawn(app: AppHandle) -> Result<(), String> {
 }
 
 struct Mem {
-    last_emit: Option<Instant>,
+    /// 上一次推送界面时的 Unix 秒。按墙上的钟比，不看"过了多久"：每秒一次的 tick 实际间隔是 999–1001 毫秒
+    last_emit_sec: Option<i64>,
     last_flush: Instant,
     last_sync: Instant,
+    last_health: Instant,
+    /// 健康提醒计时的零头（毫秒）
+    health_carry: i64,
 }
 
 enum Step {
@@ -52,9 +60,11 @@ enum Step {
 
 fn run(app: AppHandle, st: Arc<App>) {
     let mut mem = Mem {
-        last_emit: None,
+        last_emit_sec: None,
         last_flush: Instant::now(),
         last_sync: Instant::now(),
+        last_health: Instant::now(),
+        health_carry: 0,
     };
     maybe_check_update(&app, &st);
     maybe_sync_time(&app, &st);
@@ -102,6 +112,14 @@ fn tick(app: &AppHandle, st: &Arc<App>, mem: &mut Mem) -> Result<(), String> {
     if let Err(e) = reminders(app, st, &cfg.settings, &snap) {
         log_warn!("ticker", "提醒检查失败: {e}");
     }
+    health_reminders(
+        app,
+        st,
+        &cfg.settings,
+        &snap,
+        &mut mem.last_health,
+        &mut mem.health_carry,
+    );
     if let Err(e) = windows::settle_float_if_idle(app) {
         log_warn!("ticker", "悬浮窗吸附失败: {e}");
     }
@@ -120,14 +138,69 @@ fn tick(app: &AppHandle, st: &Arc<App>, mem: &mut Mem) -> Result<(), String> {
     }
 
     let forced = std::mem::take(&mut lock(&st.inner).force_tick);
-    let due = mem
-        .last_emit
-        .is_none_or(|t| t.elapsed().as_secs() >= cfg.settings.display.refresh_seconds);
-    if forced || due {
+    if forced
+        || emit_due(
+            mem.last_emit_sec,
+            now.timestamp(),
+            cfg.settings.display.refresh_seconds as i64,
+        )
+    {
         emit_tick(app, st, &snap);
-        mem.last_emit = Some(Instant::now());
+        mem.last_emit_sec = Some(now.timestamp());
     }
     Ok(())
+}
+
+/// 这一步要不要推给界面。
+///
+/// 按墙上的钟算（`now` 是这一刻的 Unix 秒），不看"距上次推送过了多久"：每秒一次的 tick 实际间隔是
+/// 999–1001 毫秒，用经过的秒数（截掉零头）去比的话，隔一次才够一秒，界面就成了两秒一刷。
+fn emit_due(last: Option<i64>, now: i64, refresh_secs: i64) -> bool {
+    last.is_none_or(|last| now - last >= refresh_secs.max(1))
+}
+
+/// 把"这一步过了多少毫秒"并进健康提醒的计时，返回攒够的整秒数，零头留在 `carry` 里。
+/// 同样不能直接截整秒：每秒丢一点，计时会慢一半。
+fn take_seconds(carry: &mut i64, elapsed_ms: i64) -> i64 {
+    *carry += elapsed_ms.max(0);
+    let seconds = *carry / 1000;
+    *carry -= seconds * 1000;
+    seconds
+}
+
+/// 健康提醒（久坐、护眼、喝水）。免打扰时段照常计时，只是到点的提醒不弹出来
+fn health_reminders(
+    app: &AppHandle,
+    st: &Arc<App>,
+    s: &Settings,
+    snap: &Snapshot,
+    last: &mut Instant,
+    carry: &mut i64,
+) {
+    let step = take_seconds(carry, last.elapsed().as_millis() as i64);
+    *last = Instant::now();
+    let r = &s.reminder;
+    let plan = health::HealthPlan::from(&r.health);
+    if plan.sit.is_none() && plan.eye.is_none() && plan.water.is_none() {
+        return;
+    }
+    // 上班、午休、加班都算坐在工位上；tick 偶尔迟到（或者电脑睡了一觉）时最多只补 5 秒
+    let at_desk = matches!(snap.state.as_str(), ST_WORKING | ST_LUNCH | ST_OVERTIME);
+    let idle = platform::idle_seconds() as i64;
+    let due = health::advance(
+        &mut lock(&st.inner).health,
+        &plan,
+        at_desk,
+        idle,
+        step.min(5),
+    );
+    if dnd_active(st.now(), &r.dnd) {
+        return;
+    }
+    for kind in due {
+        let (title, body) = health::message(kind, health::minutes_of(kind, &plan));
+        windows::toast(app, title, body);
+    }
 }
 
 /// 只推给看得见的窗口：隐藏着的窗口没必要每秒重排一遍界面
@@ -459,7 +532,10 @@ fn reminders(app: &AppHandle, st: &Arc<App>, s: &Settings, snap: &Snapshot) -> R
         let mut celebrate = None;
 
         if state == ST_WORKING && previous == ST_BEFORE && r.work_start {
-            notes.push(("上班啦".into(), "新的一天，开始赚钱吧。".into()));
+            notes.push((
+                tr("reminder.workStart.title"),
+                tr("reminder.workStart.body"),
+            ));
         }
 
         if r.before_off
@@ -471,13 +547,16 @@ fn reminders(app: &AppHandle, st: &Arc<App>, s: &Settings, snap: &Snapshot) -> R
         {
             rem.before_off_fired = true;
             notes.push((
-                format!("还有 {} 分钟下班", r.before_off_minutes),
-                "坚持一下，今天的钱快赚完了。".into(),
+                trf(
+                    "reminder.beforeOff.title",
+                    &[("minutes", &r.before_off_minutes.to_string())],
+                ),
+                tr("reminder.beforeOff.body"),
             ));
         }
 
         if state == ST_OVERTIME && previous != ST_OVERTIME && r.overtime_warn {
-            notes.push(("进入加班".into(), "时薪正在被稀释，注意休息。".into()));
+            notes.push((tr("reminder.overtime.title"), tr("reminder.overtime.body")));
         }
         if state == ST_OFF
             && matches!(
@@ -487,10 +566,13 @@ fn reminders(app: &AppHandle, st: &Arc<App>, s: &Settings, snap: &Snapshot) -> R
         {
             if r.off_work {
                 notes.push((
-                    "下班啦".into(),
-                    format!(
-                        "今日入账 {}",
-                        money(snap.earned, &s.salary.currency, s.salary.decimals)
+                    tr("reminder.offWork.title"),
+                    trf(
+                        "reminder.offWork.body",
+                        &[(
+                            "amount",
+                            &money(snap.earned, &s.salary.currency, s.salary.decimals),
+                        )],
                     ),
                 ));
             }
@@ -503,14 +585,17 @@ fn reminders(app: &AppHandle, st: &Arc<App>, s: &Settings, snap: &Snapshot) -> R
         if reached > rem.milestone_n {
             if r.milestone {
                 notes.push((
-                    "里程碑达成".into(),
-                    format!(
-                        "今日已赚 {}",
-                        money(
-                            reached as f64 * r.milestone_step,
-                            &s.salary.currency,
-                            s.salary.decimals
-                        )
+                    tr("reminder.milestone.title"),
+                    trf(
+                        "reminder.milestone.body",
+                        &[(
+                            "amount",
+                            &money(
+                                reached as f64 * r.milestone_step,
+                                &s.salary.currency,
+                                s.salary.decimals,
+                            ),
+                        )],
                     ),
                 ));
             }
@@ -524,14 +609,14 @@ fn reminders(app: &AppHandle, st: &Arc<App>, s: &Settings, snap: &Snapshot) -> R
             let usual_start = parse_hm(&s.schedule.start).unwrap_or(540);
             if now.hour() * 60 + now.minute() >= usual_start {
                 rem.rest_fired = true;
-                notes.push(("今天是休息日".into(), "好好休息，钱明天再赚。".into()));
+                notes.push((tr("reminder.restDay.title"), tr("reminder.restDay.body")));
             }
         }
 
         let today = now.date_naive();
         if snap.is_payday && rem.payday_fired != Some(today) {
             rem.payday_fired = Some(today);
-            notes.push(("发薪日快乐".into(), "本期的工资到账啦。".into()));
+            notes.push((tr("reminder.payday.title"), tr("reminder.payday.body")));
             if r.celebrate.payday {
                 celebrate = Some("payday");
             }
@@ -599,8 +684,11 @@ fn maybe_sync_time(app: &AppHandle, st: &Arc<App>) {
             if offset.abs() >= net::OFFSET_WARN_THRESHOLD_MS {
                 windows::toast(
                     &handle,
-                    "本机时间不准",
-                    format!("与网络时间相差 {} 秒，已按网络时间计薪。", offset / 1000),
+                    tr("reminder.clockOff.title"),
+                    trf(
+                        "reminder.clockOff.body",
+                        &[("seconds", &(offset / 1000).to_string())],
+                    ),
                 );
             }
         }
@@ -662,5 +750,36 @@ mod tests {
         assert!(!dnd_active(at(8, 0), &dnd("22:00", "08:00")));
         assert!(dnd_active(at(14, 0), &dnd("13:00", "15:00")));
         assert!(!dnd_active(at(14, 0), &Dnd::default()));
+    }
+
+    #[test]
+    fn the_display_refreshes_by_the_clock_not_by_elapsed_seconds() {
+        // 每秒一次：下一秒就该推
+        assert!(emit_due(Some(1_000), 1_001, 1));
+        assert!(!emit_due(Some(1_000), 1_000, 1));
+        // 刷新间隔设成 10 秒
+        assert!(!emit_due(Some(1_000), 1_009, 10));
+        assert!(emit_due(Some(1_000), 1_010, 10));
+        // 还没推过；间隔填了 0 也按每秒算
+        assert!(emit_due(None, 1_000, 1));
+        assert!(emit_due(Some(1_000), 1_001, 0));
+    }
+
+    #[test]
+    fn sub_second_ticks_still_add_up_to_whole_seconds() {
+        let mut carry = 0;
+        let mut seconds = 0;
+        // 每秒一次的 tick 实际是 999 / 1001 毫秒交替：直接截整秒会每两次丢一秒
+        for i in 0..120 {
+            seconds += take_seconds(&mut carry, if i % 2 == 0 { 999 } else { 1001 });
+        }
+        assert_eq!(seconds, 120);
+        assert_eq!(carry, 0);
+        // 电脑睡了一觉：一次过来一个多小时，零头照样算清楚
+        assert_eq!(take_seconds(&mut carry, 3_600_500), 3600);
+        assert_eq!(carry, 500);
+        // 时间倒退（校时）不会把计时带成负数
+        assert_eq!(take_seconds(&mut carry, -4000), 0);
+        assert_eq!(carry, 500);
     }
 }

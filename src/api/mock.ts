@@ -13,6 +13,8 @@ import type {
   DayRecord,
   HideMode,
   ManualMode,
+  PaidFish,
+  PeriodBriefs,
   SalarySummary,
   Settings,
   Snapshot,
@@ -26,6 +28,8 @@ type PreviewState = WorkState | 'night'
 const stateParam = (params.get('state') as PreviewState | null) ?? 'working'
 const formParam = params.get('form')
 const hideParam = params.get('hide') as HideMode | null
+/** &lang=en-US 直接预览英文界面 */
+const langParam = params.get('lang')
 
 const stress = params.get('stress') === '1'
 /** 是否开启溢出自检 */
@@ -37,6 +41,26 @@ const LONG_QUOTE =
 let settings = defaultSettings()
 if (formParam === 'mini' || formParam === 'card') settings.display.form = formParam
 if (hideParam) settings.privacy.hideMode = hideParam
+if (langParam) settings.system.language = langParam
+// 预览英文界面时，默认的等价换算物品和内置语录也换成英文的：真实应用里这两样本来就跟着语言走
+const ENGLISH = langParam === 'en-US'
+const EN_QUOTES = [
+  'Every second you work brings you one second closer to quitting.',
+  'The money will never run out, but it can be spent, slowly.',
+  'Every line of code drops another coin in your pocket.',
+]
+if (ENGLISH) {
+  settings.wish.equivalents = [
+    { name: 'cups of coffee', unit: '', price: 30 },
+    { name: 'bubble teas', unit: '', price: 20 },
+    { name: 'burgers', unit: '', price: 25 },
+    { name: 'movie tickets', unit: '', price: 50 },
+    { name: 'hotpot dinners', unit: '', price: 150 },
+    { name: 'lipsticks', unit: '', price: 300 },
+    { name: 'plane tickets', unit: '', price: 800 },
+    { name: 'Switch consoles', unit: '', price: 2099 },
+  ]
+}
 if (stress) {
   // 都取界面允许的最大值：金额、小数位、货币符号、名称长度，以及最小的单价
   Object.assign(settings.salary, { amount: 100000000, currency: '人民币', decimals: 6 })
@@ -196,9 +220,12 @@ function snapshot(): Snapshot {
     nextPayday: dateText(new Date(now.getTime() + 86400 * 1000)),
     daysToPayday: 1,
     isPayday: false,
-    quote: (stress ? [LONG_QUOTE] : ['上一天班，就离辞职近一天。', '钱是赚不完的，但可以被慢慢花完。', '每敲一行代码，就有一枚硬币落入口袋。'])[
-      Math.floor(now.getMinutes() / 10) % 3
-    ],
+    quote: (stress
+      ? [LONG_QUOTE]
+      : ENGLISH
+        ? EN_QUOTES
+        : ['上一天班，就离辞职近一天。', '钱是赚不完的，但可以被慢慢花完。', '每敲一行代码，就有一枚硬币落入口袋。']
+    )[Math.floor(now.getMinutes() / 10) % 3],
     equivalents: settings.wish.equivalents.map((e) => ({
       name: e.name,
       unit: e.unit,
@@ -293,6 +320,8 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case 'reset_settings':
       settings = defaultSettings()
       return done(structuredClone(settings))
+    case 'ui_language':
+      return done(ENGLISH ? 'en-US' : 'zh-CN')
     case 'get_snapshot':
       return done(snapshot())
     case 'salary_summary':
@@ -319,6 +348,9 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case 'resize_float':
     case 'resize_menu':
       return done(null)
+    case 'window_visible':
+      // 浏览器预览里的窗口永远是"显示着"的
+      return done(true)
     case 'get_daily': {
       const rows = dailyRecords(String(args?.from), String(args?.to))
       return done(rows)
@@ -329,8 +361,17 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     }
     case 'get_app_usage_range':
       return done(usageSample.map((u) => ({ ...u, seconds: u.seconds * 5, otSeconds: u.otSeconds * 5 })))
+    case 'paid_fish': {
+      const seconds = usageSample
+        .filter((u) => u.category === 'fish')
+        .reduce((sum, u) => sum + u.seconds, 0)
+      return done<PaidFish>({ seconds, income: seconds * PER_SECOND })
+    }
     case 'take_yesterday_brief':
       return done(null)
+    case 'take_period_briefs':
+      // 预览里不自动弹战报：想看效果用统计页的"战报"按钮
+      return done<PeriodBriefs>({ week: false, month: false })
     case 'write_text_file': {
       const path = String(args?.path)
       download(path.split(/[\\/]/).pop() ?? 'export.csv', String(args?.content ?? ''))
@@ -348,7 +389,7 @@ export function mockInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
     case 'pick_background':
       return Promise.reject('浏览器预览不支持自定义背景')
     case 'clear_background':
-      settings.display.background = { kind: 'none', file: '' }
+      settings.display.background = { ...settings.display.background, kind: 'none', file: '' }
       return done(null)
     case 'app_info':
       return done<AppInfo>({ version: '0.1.0-preview', portable: false, dev: true })

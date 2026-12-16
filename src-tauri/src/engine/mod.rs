@@ -529,7 +529,11 @@ impl Engine {
         }
         let mut list: Vec<&str> = Vec::new();
         if q.include_builtin {
-            list.extend(resources::builtin_quotes().iter().map(String::as_str));
+            list.extend(
+                resources::builtin_quotes(crate::i18n::lang())
+                    .iter()
+                    .map(String::as_str),
+            );
         }
         list.extend(q.custom.iter().map(String::as_str));
         if list.is_empty() {

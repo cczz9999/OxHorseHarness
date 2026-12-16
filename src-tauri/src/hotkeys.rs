@@ -3,6 +3,7 @@
 use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
+use crate::i18n::trf;
 use crate::state::{read, state};
 use crate::{config, log_error, log_warn, windows};
 
@@ -20,10 +21,13 @@ pub fn apply(app: &AppHandle) -> Result<(), String> {
     for text in [&hk.toggle_window, &hk.toggle_hide, &hk.toggle_click_through] {
         let shortcut: Shortcut = text
             .parse()
-            .map_err(|_| format!("热键 {text} 的写法无法识别"))?;
-        shortcuts
-            .register(shortcut)
-            .map_err(|e| format!("注册热键 {text} 失败，可能已被其他软件占用（{e}）"))?;
+            .map_err(|_| trf("error.hotkeySyntax", &[("hotkey", text)]))?;
+        shortcuts.register(shortcut).map_err(|e| {
+            trf(
+                "error.hotkeyTaken",
+                &[("hotkey", text), ("error", &e.to_string())],
+            )
+        })?;
     }
     Ok(())
 }

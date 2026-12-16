@@ -75,7 +75,11 @@ onMounted(async () => {
     return
   }
   if (!isTauri) {
-    show({ title: '下班啦', body: '今日入账 ¥434.78', kind: 'info' })
+    show({
+      title: t('toast.sampleTitle'),
+      body: t('toast.sampleBody'),
+      kind: 'info',
+    })
   }
 })
 

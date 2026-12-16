@@ -139,3 +139,11 @@ a:hover {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* 窗口收起来之后 WebView 并不认为页面不可见，动画还会逐帧跑，没人看得见却在耗电。
+   有这个记号时全部暂停；记号由 usePauseWhenHidden 在窗口隐藏时打上。 */
+html.window-hidden *,
+html.window-hidden *::before,
+html.window-hidden *::after {
+  animation-play-state: paused !important;
+}

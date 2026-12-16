@@ -1,4 +1,5 @@
-// 今日战绩分享卡：用 Canvas 画一张 1080×1350 的图，保存或分享都用得上。
+// 今日战绩分享卡：用 Canvas 画一张 1080×1350 的图，保存或分享都用得上。画上去的文字跟界面语言走。
+import { t } from '../i18n'
 
 export interface ShareCardInput {
   date: string
@@ -61,7 +62,7 @@ export async function drawShareCard(input: ShareCardInput): Promise<Blob | null>
   ctx.textAlign = 'left'
   ctx.fillStyle = '#f5b942'
   ctx.font = `700 44px ${FONT}`
-  ctx.fillText('牛马搭子 · 今日战绩', 84, 124)
+  ctx.fillText(t('card.title'), 84, 124)
   ctx.fillStyle = '#9b94a6'
   ctx.font = `400 34px ${FONT}`
   ctx.fillText(`${input.date}  ${input.weekday}  ·  ${input.stateText}`, 84, 180)
@@ -118,9 +119,9 @@ export async function drawShareCard(input: ShareCardInput): Promise<Blob | null>
 
   // 数据格
   const tiles: [string, string][] = [
-    ['本月累计', input.monthText],
-    ['加班', input.overtimeText],
-    ['相当于', input.equivalentText],
+    [t('card.month'), input.monthText],
+    [t('card.overtime'), input.overtimeText],
+    [t('card.equivalent'), input.equivalentText],
   ]
   const tileW = (barW - 2 * 24) / 3
   tiles.forEach(([label, value], index) => {
@@ -139,7 +140,7 @@ export async function drawShareCard(input: ShareCardInput): Promise<Blob | null>
   if (input.quote) {
     ctx.fillStyle = '#b7b0bf'
     ctx.font = `400 40px ${FONT}`
-    clipLines(ctx, `「${input.quote}」`, barW, 2).forEach((line, index) =>
+    clipLines(ctx, t('card.quoteWrap', { quote: input.quote }), barW, 2).forEach((line, index) =>
       ctx.fillText(line, barX, 1100 + index * 60),
     )
   }
@@ -147,7 +148,7 @@ export async function drawShareCard(input: ShareCardInput): Promise<Blob | null>
   // 页脚
   ctx.fillStyle = '#80798f'
   ctx.font = `400 30px ${FONT}`
-  ctx.fillText('牛马搭子 OxHorseHarness · 看清每一秒的价值', 84, HEIGHT - 84)
+  ctx.fillText(t('card.footer'), 84, HEIGHT - 84)
 
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
 }

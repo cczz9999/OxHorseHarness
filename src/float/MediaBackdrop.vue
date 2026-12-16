@@ -4,22 +4,24 @@
 // 视频不能直接用 <video> 显示：透明窗口里视频走独立的硬件合成层，不支持透明，
 // 圆角外面会被填成黑色。这里改为在后台解码、逐帧画到 canvas 上——
 // canvas 能被正常裁切并保留透明，圆角外面就是真正的"透明"。
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+//
+// 省电：重画跟着视频自己的帧走（视频没出新帧就不动），`paused` 时视频直接停住。
+import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 
-const props = withDefaults(
-  defineProps<{
-    kind: 'image' | 'video'
-    src: string
-    radius?: string
-  }>(),
-  { radius: 'var(--radius-lg)' },
-)
+const { kind, src, radius = 'var(--radius-lg)', paused = false } = defineProps<{
+  kind: 'image' | 'video'
+  src: string
+  radius?: string
+  /** 暂停：视频停住、不再重画。窗口被隐藏、或者不在计薪的时段用得上 */
+  paused?: boolean
+}>()
 
-const host = ref<HTMLElement | null>(null)
-const canvas = ref<HTMLCanvasElement | null>(null)
+const host = useTemplateRef<HTMLElement>('host')
+const canvas = useTemplateRef<HTMLCanvasElement>('canvas')
 
 let video: HTMLVideoElement | null = null
 let frame = 0
+let videoFrame = 0
 let drawnAt = -1
 let observer: ResizeObserver | null = null
 
@@ -62,13 +64,40 @@ function draw() {
   )
 }
 
-function loop() {
+/** 按容器尺寸对齐画布，然后画上当前这一帧 */
+function paint() {
   fit()
   draw()
-  frame = requestAnimationFrame(loop)
 }
 
-function startVideo(src: string) {
+/**
+ * 安排下一次重画。有 requestVideoFrameCallback 就跟着视频自己的帧走：
+ * 视频没出新帧（或者被暂停）时不会有任何唤醒；老环境退回每帧一次。
+ */
+function schedule() {
+  if (!video) return
+  if (typeof video.requestVideoFrameCallback === 'function') {
+    videoFrame = video.requestVideoFrameCallback(() => {
+      fit()
+      draw()
+      schedule()
+    })
+    return
+  }
+  frame = requestAnimationFrame(() => {
+    fit()
+    draw()
+    schedule()
+  })
+}
+
+function stopLoop() {
+  cancelAnimationFrame(frame)
+  if (video && videoFrame) video.cancelVideoFrameCallback(videoFrame)
+  videoFrame = 0
+}
+
+function startVideo(source: string) {
   stopVideo()
   drawnAt = -1
   const el = document.createElement('video')
@@ -76,36 +105,50 @@ function startVideo(src: string) {
   el.loop = true
   el.playsInline = true
   el.preload = 'auto'
-  el.src = src
+  el.src = source
   video = el
+  // 第一帧到了就画上去：暂停着的视频不会有"下一帧"，不在这里画的话卡片上一直是空的
+  el.addEventListener('loadeddata', paint, { once: true })
+  fit()
+  draw()
+  schedule()
   // 静音视频可以自动播放；失败就保持卡片原本的底色
-  el.play().catch(() => {})
+  if (!paused) el.play().catch(() => {})
 }
 
 function stopVideo() {
-  video?.pause()
-  video?.removeAttribute('src')
-  video?.load()
+  stopLoop()
+  if (!video) return
+  video.pause()
+  video.removeAttribute('src')
+  video.load()
   video = null
 }
 
+// 解构出来的 props 要用 getter 传给 watch，才跟得上变化
 watch(
-  () => [props.kind, props.src] as const,
-  ([kind, src]) => {
-    if (kind === 'video' && src) startVideo(src)
-    else stopVideo()
+  () => paused,
+  (value) => {
+    if (!video) return
+    if (value) video.pause()
+    else video.play().catch(() => {})
   },
 )
 
+// 同理用 getter：换了背景文件、或者在图片和视频之间切换时要重新加载
+watch([() => kind, () => src], ([nextKind, nextSrc]) => {
+  if (nextKind === 'video' && nextSrc) startVideo(nextSrc)
+  else stopVideo()
+})
+
 onMounted(() => {
-  if (props.kind === 'video' && props.src) startVideo(props.src)
-  observer = new ResizeObserver(fit)
+  if (kind === 'video' && src) startVideo(src)
+  // 容器变了尺寸就跟着重画一次：视频暂停时不会再来新帧，不能等下一次重画
+  observer = new ResizeObserver(paint)
   if (host.value) observer.observe(host.value)
-  frame = requestAnimationFrame(loop)
 })
 
 onBeforeUnmount(() => {
-  cancelAnimationFrame(frame)
   observer?.disconnect()
   stopVideo()
 })

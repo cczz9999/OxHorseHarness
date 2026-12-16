@@ -3,7 +3,8 @@
 import { createApp, type Component } from 'vue'
 import { createPinia } from 'pinia'
 
-import { currentWindowLabel } from './api'
+import { api, currentWindowLabel } from './api'
+import { setSystemLocale } from './i18n'
 import './styles/base.css'
 
 type WindowKind = 'float' | 'menu' | 'panel' | 'flex' | 'toast' | 'celebrate' | 'pet'
@@ -29,12 +30,19 @@ function detectKind(): WindowKind {
 async function bootstrap(): Promise<void> {
   const kind = detectKind()
   document.documentElement.dataset.window = kind
-  const { default: Root } = await ROOTS[kind]()
+  // 语言定下来之前先按中文标着；之后由 setLang 改成实际的语言
+  document.documentElement.lang = 'zh-CN'
+  // 先问清楚界面用什么语言再挂载：气泡、桌宠这些不读配置的窗口也要有正确的语言，而且不能先闪一下中文
+  const [, { default: Root }] = await Promise.all([
+    api.uiLanguage().then(setSystemLocale, () => {}),
+    ROOTS[kind](),
+  ])
+  void api.onUiLanguage(setSystemLocale)
   createApp(Root).use(createPinia()).mount('#app')
 }
 
 bootstrap().catch((error: unknown) => {
-  console.error('界面启动失败', error)
+  console.error('Failed to start the UI', error)
   const app = document.getElementById('app')
   if (app) app.textContent = String(error)
 })

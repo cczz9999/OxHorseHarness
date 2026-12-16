@@ -1,6 +1,6 @@
 //! 时间工具：统一使用本地时区。所有金额都由"当前时刻"重算得出。
 
-use chrono::{DateTime, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeZone};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub type Dt = DateTime<Local>;
@@ -39,6 +39,21 @@ pub fn parse_date(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok()
 }
 
+/// 上一个完整星期的第一天。周一是一周的第一天：不管今天星期几，上周一都是"本周一再往前七天"
+pub fn last_week_start(today: NaiveDate) -> NaiveDate {
+    today - Days::new(today.weekday().num_days_from_monday() as u64 + 7)
+}
+
+/// 上一个完整的月份，写成 "YYYY-MM"
+pub fn last_month_key(today: NaiveDate) -> String {
+    let (year, month) = if today.month() == 1 {
+        (today.year() - 1, 12)
+    } else {
+        (today.year(), today.month() - 1)
+    };
+    format!("{year:04}-{month:02}")
+}
+
 /// 当前 Unix 毫秒
 pub fn epoch_ms() -> i64 {
     SystemTime::now()
@@ -61,5 +76,17 @@ mod tests {
         assert_eq!(parse_hm("abc"), None);
         assert_eq!(fmt_hm(540), "09:00");
         assert_eq!(fmt_hm(1110), "18:30");
+    }
+
+    #[test]
+    fn previous_week_and_month_keys() {
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        // 周一和周日：上周一都是同一个日子
+        assert_eq!(last_week_start(day(2026, 12, 14)), day(2026, 12, 7));
+        assert_eq!(last_week_start(day(2026, 12, 20)), day(2026, 12, 7));
+        // 跨年也不含糊
+        assert_eq!(last_week_start(day(2027, 1, 1)), day(2026, 12, 21));
+        assert_eq!(last_month_key(day(2026, 12, 15)), "2026-11");
+        assert_eq!(last_month_key(day(2027, 1, 1)), "2026-12");
     }
 }

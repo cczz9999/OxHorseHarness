@@ -31,7 +31,9 @@ useTheme()
 const snap = computed<Snapshot | null>(() => live.snap)
 const state = computed<WorkState>(() => snap.value?.state ?? 'rest')
 const salary = computed(() => settings.settings?.salary)
-const background = computed(() => settings.settings?.display.background ?? { kind: 'none', file: '' })
+const background = computed(
+  () => settings.settings?.display.background ?? { kind: 'none', file: '', pauseWhenOff: true },
+)
 const backdrop = computed(() =>
   background.value.kind === 'gradient' || background.value.kind === 'none'
     ? 'gradient'
@@ -184,7 +186,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <p v-if="snap.quote && !hidden" class="flex__quote">「{{ snap.quote }}」</p>
+      <p v-if="snap.quote && !hidden" class="flex__quote">{{ t('float.quoteWrap', { quote: snap.quote }) }}</p>
     </div>
   </div>
 </template>

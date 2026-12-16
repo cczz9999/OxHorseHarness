@@ -312,6 +312,9 @@ pub struct Background {
     pub kind: BackgroundKind,
     /// 已复制进数据目录的文件名（图片/视频）
     pub file: String,
+    /// 不在计薪的时段（休息日、请假、下班后）让视频背景停下：金额这时本来就不动，
+    /// 逐帧重画只是在耗电
+    pub pause_when_off: bool,
 }
 
 impl Default for Background {
@@ -319,6 +322,7 @@ impl Default for Background {
         Self {
             kind: BackgroundKind::None,
             file: String::new(),
+            pause_when_off: true,
         }
     }
 }
@@ -506,6 +510,56 @@ impl Default for Dnd {
     }
 }
 
+/// 一条健康提醒：隔多久提醒一次
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HealthReminder {
+    pub enabled: bool,
+    /// 每隔多少分钟提醒一次
+    pub minutes: u32,
+}
+
+impl Default for HealthReminder {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            minutes: 60,
+        }
+    }
+}
+
+/// 健康提醒：久坐、护眼、喝水。按"人在电脑前连续待了多久"计时，走开一会儿就重新算。
+/// 默认全部关闭，不想被打扰的人不会看到任何一条。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Health {
+    /// 久坐：起来活动
+    pub sit: HealthReminder,
+    /// 护眼：20-20-20 法则
+    pub eye: HealthReminder,
+    /// 喝水
+    pub water: HealthReminder,
+}
+
+impl Default for Health {
+    fn default() -> Self {
+        Self {
+            sit: HealthReminder {
+                enabled: false,
+                minutes: 60,
+            },
+            eye: HealthReminder {
+                enabled: false,
+                minutes: 20,
+            },
+            water: HealthReminder {
+                enabled: false,
+                minutes: 45,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Reminder {
@@ -520,6 +574,7 @@ pub struct Reminder {
     pub rest_day: bool,
     pub celebrate: Celebrate,
     pub dnd: Dnd,
+    pub health: Health,
 }
 
 impl Default for Reminder {
@@ -535,6 +590,7 @@ impl Default for Reminder {
             rest_day: false,
             celebrate: Celebrate::default(),
             dnd: Dnd::default(),
+            health: Health::default(),
         }
     }
 }
@@ -584,13 +640,35 @@ pub struct Equivalent {
 pub struct WishSettings {
     pub items: Vec<Wish>,
     pub equivalents: Vec<Equivalent>,
+    pub freedom: Freedom,
 }
 
 impl Default for WishSettings {
     fn default() -> Self {
         Self {
             items: Vec::new(),
-            equivalents: resources::default_equivalents(),
+            equivalents: resources::default_equivalents(crate::i18n::lang()),
+            freedom: Freedom::default(),
+        }
+    }
+}
+
+/// 裸辞倒计时的三个数：目标存款、已经攒了多少、每月能存。
+/// 都是用户自己填的，应用不读取任何账户。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Freedom {
+    pub target: f64,
+    pub saved: f64,
+    pub monthly: f64,
+}
+
+impl Default for Freedom {
+    fn default() -> Self {
+        Self {
+            target: 0.0,
+            saved: 0.0,
+            monthly: 0.0,
         }
     }
 }
@@ -625,6 +703,11 @@ pub struct System {
     pub time_sync: bool,
     /// 上次展示"昨日账单"的日期
     pub last_brief_date: Option<String>,
+    /// 上次弹周报 / 月报时对应的是哪一期（上周一的日期 / 上个月的 YYYY-MM）：同一期只弹一次
+    pub last_week_brief: Option<String>,
+    pub last_month_brief: Option<String>,
+    /// 界面语言：`zh-CN`、`en-US`，或者 `system`（跟随 Windows 的显示语言）
+    pub language: String,
 }
 
 impl Default for System {
@@ -635,6 +718,9 @@ impl Default for System {
             update_repo: default_update_repo(),
             time_sync: false,
             last_brief_date: None,
+            last_week_brief: None,
+            last_month_brief: None,
+            language: "system".into(),
         }
     }
 }
@@ -726,6 +812,9 @@ impl Settings {
         let r = &mut self.reminder;
         r.before_off_minutes = r.before_off_minutes.clamp(1, 180);
         r.milestone_step = finite(r.milestone_step).max(1.0);
+        for item in [&mut r.health.sit, &mut r.health.eye, &mut r.health.water] {
+            item.minutes = item.minutes.clamp(1, 180);
+        }
         if parse_hm(&r.dnd.start).is_none() {
             r.dnd.start = "22:00".into();
         }
@@ -740,13 +829,22 @@ impl Settings {
             e.price = finite(e.price).max(0.0);
         }
         if self.wish.equivalents.is_empty() {
-            self.wish.equivalents = resources::default_equivalents();
+            self.wish.equivalents = resources::default_equivalents(crate::i18n::lang());
         }
+        let f = &mut self.wish.freedom;
+        f.target = finite(f.target).max(0.0);
+        f.saved = finite(f.saved).max(0.0);
+        f.monthly = finite(f.monthly).max(0.0);
 
         let hk = &mut self.hotkeys;
         hk.toggle_window = hk.toggle_window.trim().to_string();
         hk.toggle_hide = hk.toggle_hide.trim().to_string();
         hk.toggle_click_through = hk.toggle_click_through.trim().to_string();
+
+        // 界面语言只认这三种写法，其余一律跟随系统
+        if !matches!(self.system.language.as_str(), "zh-CN" | "en-US" | "system") {
+            self.system.language = "system".into();
+        }
 
         // 写得不像 owner/repo 就回落到内置仓库；想关掉更新检查请用开关
         let repo = self.system.update_repo.trim().to_string();

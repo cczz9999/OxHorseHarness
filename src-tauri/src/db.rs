@@ -1,5 +1,6 @@
 //! 本地统计库（SQLite）：每日收入落库 + 前台应用使用时长。只存本机，绝不上传。
 
+use crate::i18n::tr_err;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -117,7 +118,7 @@ fn row_to_usage(r: &rusqlite::Row<'_>) -> rusqlite::Result<AppUsage> {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Db, String> {
-        let conn = Connection::open(path).map_err(|e| format!("打开统计库失败: {e}"))?;
+        let conn = Connection::open(path).map_err(|e| tr_err("error.dbOpen", e))?;
         Self::init(conn)
     }
 

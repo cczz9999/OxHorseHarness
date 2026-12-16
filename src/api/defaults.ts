@@ -32,7 +32,7 @@ export function defaultSettings(): Settings {
       palette: 'default',
       opacity: { bg: 92, card: 86, global: 100 },
       scale: 1,
-      background: { kind: 'none', file: '' },
+      background: { kind: 'none', file: '', pauseWhenOff: true },
       showItems: {
         date: true,
         time: false,
@@ -69,6 +69,11 @@ export function defaultSettings(): Settings {
       restDay: false,
       celebrate: { offWork: true, payday: true, milestone: false },
       dnd: { enabled: false, start: '22:00', end: '08:00' },
+      health: {
+        sit: { enabled: false, minutes: 60 },
+        eye: { enabled: false, minutes: 20 },
+        water: { enabled: false, minutes: 45 },
+      },
     },
     monitor: { enabled: false, fishApps: [], workApps: [], manual: 'auto' },
     wish: {
@@ -83,6 +88,7 @@ export function defaultSettings(): Settings {
         { name: '机票', unit: '张', price: 800 },
         { name: 'Switch', unit: '台', price: 2099 },
       ],
+      freedom: { target: 0, saved: 0, monthly: 0 },
     },
     hotkeys: {
       enabled: true,
@@ -90,6 +96,15 @@ export function defaultSettings(): Settings {
       toggleHide: 'Ctrl+Alt+H',
       toggleClickThrough: 'Ctrl+Alt+T',
     },
-    system: { autostart: false, checkUpdate: true, updateRepo: '', timeSync: false, lastBriefDate: null },
+    system: {
+      autostart: false,
+      checkUpdate: true,
+      updateRepo: '',
+      timeSync: false,
+      lastBriefDate: null,
+      lastWeekBrief: null,
+      lastMonthBrief: null,
+      language: 'system',
+    },
   }
 }

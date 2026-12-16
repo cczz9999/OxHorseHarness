@@ -7,6 +7,7 @@
 //! - `config`   配置的写入与应用
 //! - `windows`  悬浮窗 / 主面板 / Flex 全屏 / 气泡 / 庆祝动画
 //! - `monitor`  摸鱼统计（前台应用采样）
+//! - `health`   健康提醒的计时（久坐、护眼、喝水）
 //! - 其余为平台能力与基础设施
 
 mod autostart;
@@ -16,7 +17,9 @@ mod config;
 mod cursor;
 mod db;
 mod engine;
+mod health;
 mod hotkeys;
+mod i18n;
 mod logging;
 mod monitor;
 mod net;
@@ -37,6 +40,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Manager};
 
 use crate::db::Db;
+use crate::i18n::tr;
 use crate::settings::Settings;
 use crate::state::{App, Cfg, Inner, Paths};
 
@@ -76,6 +80,7 @@ pub fn run() {
             commands::set_flex_visible,
             commands::open_panel,
             commands::hide_panel,
+            commands::window_visible,
             commands::open_float_menu,
             commands::close_float_menu,
             commands::resize_menu,
@@ -92,7 +97,9 @@ pub fn run() {
             commands::fetch_holidays,
             commands::get_app_usage,
             commands::get_app_usage_range,
+            commands::paid_fish,
             commands::take_yesterday_brief,
+            commands::take_period_briefs,
             commands::write_text_file,
             commands::write_binary_file,
             commands::open_external,
@@ -101,6 +108,7 @@ pub fn run() {
             commands::export_backup,
             commands::import_backup,
             commands::app_info,
+            commands::ui_language,
             commands::check_update_now,
             commands::install_update_now,
             commands::sync_time_now,
@@ -216,7 +224,10 @@ fn setup(app: AppHandle) -> Result<(), String> {
     logging::init(&log_dir);
 
     let first_run = !paths.settings.exists();
+    // 先按系统显示语言定一次：第一次运行时的默认配置（比如默认的等价换算物品）跟着它走
+    i18n::set_lang(i18n::system_lang());
     let settings = Settings::load(&paths.settings).normalized();
+    i18n::set_lang(i18n::resolve(&settings.system.language));
     let db = Db::open(&paths.db)?;
 
     let st = Arc::new(App {
@@ -252,7 +263,7 @@ fn setup(app: AppHandle) -> Result<(), String> {
     ticker::load_today_usage(&st)?;
 
     if let Err(e) = hotkeys::apply(&app) {
-        windows::toast(&app, "全局热键注册失败", e);
+        windows::toast(&app, tr("setup.hotkeysFailed"), e);
     }
     if let Err(e) = autostart::apply(settings.system.autostart) {
         log_error!("app", "{e}");

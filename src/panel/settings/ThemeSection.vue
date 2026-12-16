@@ -9,6 +9,7 @@ import AppField from '../../components/ui/AppField.vue'
 import AppIcon from '../../components/ui/AppIcon.vue'
 import AppSegmented from '../../components/ui/AppSegmented.vue'
 import AppSlider from '../../components/ui/AppSlider.vue'
+import AppToggle from '../../components/ui/AppToggle.vue'
 import { model } from '../../composables/model'
 import { t } from '../../i18n'
 import { useFeedbackStore } from '../../stores/feedback'
@@ -66,6 +67,13 @@ const picking = ref(false)
 
 const backgroundKind = computed<BackgroundKind>(() => s.value.display.background.kind)
 const hasFile = computed(() => !!s.value.display.background.file)
+const pauseWhenOff = model(
+  () => s.value.display.background.pauseWhenOff ?? true,
+  (v) =>
+    void settings.save((draft) => {
+      draft.display.background.pauseWhenOff = v
+    }),
+)
 
 async function pickBackgroundFile(kind: 'image' | 'video'): Promise<void> {
   picking.value = true
@@ -180,6 +188,13 @@ async function setBackground(kind: BackgroundKind): Promise<void> {
         <AppBtn v-if="hasFile" size="sm" variant="ghost" @click="clearBackground">
           {{ t('theme.bg.clear') }}
         </AppBtn>
+      </AppField>
+      <AppField
+        v-if="backgroundKind === 'video'"
+        :label="t('theme.bg.pauseWhenOff')"
+        :hint="t('theme.bg.pauseWhenOffHint')"
+      >
+        <AppToggle v-model="pauseWhenOff" />
       </AppField>
     </div>
   </section>

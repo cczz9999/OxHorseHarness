@@ -88,6 +88,8 @@ export interface Background {
   kind: BackgroundKind
   /** 已复制进数据目录的文件路径 */
   file: string
+  /** 不在计薪的时段（休息日、请假、下班后）让视频背景停下 */
+  pauseWhenOff: boolean
 }
 
 export interface ShowItems {
@@ -178,6 +180,24 @@ export interface Reminder {
   restDay: boolean
   celebrate: Celebrate
   dnd: Dnd
+  health: Health
+}
+
+/** 一条健康提醒：隔多久提醒一次 */
+export interface HealthReminder {
+  enabled: boolean
+  /** 每隔多少分钟提醒一次 */
+  minutes: number
+}
+
+/** 健康提醒：按"人在电脑前连续待了多久"计时，走开一会儿就重新算 */
+export interface Health {
+  /** 久坐：起来活动 */
+  sit: HealthReminder
+  /** 护眼：20-20-20 法则 */
+  eye: HealthReminder
+  /** 喝水 */
+  water: HealthReminder
 }
 
 export interface Monitor {
@@ -203,9 +223,20 @@ export interface Equivalent {
   price: number
 }
 
+/** 裸辞倒计时的三个数，都是用户自己填的 */
+export interface Freedom {
+  /** 目标存款 */
+  target: number
+  /** 已经攒了 */
+  saved: number
+  /** 每月能存 */
+  monthly: number
+}
+
 export interface WishSettings {
   items: Wish[]
   equivalents: Equivalent[]
+  freedom: Freedom
 }
 
 export interface Hotkeys {
@@ -222,6 +253,17 @@ export interface System {
   updateRepo: string
   timeSync: boolean
   lastBriefDate: string | null
+  /** 上次弹周报 / 月报对应的是哪一期；由后端维护 */
+  lastWeekBrief: string | null
+  lastMonthBrief: string | null
+  /** 界面语言：zh-CN / en-US / system（跟随系统） */
+  language: string
+}
+
+/** 这次该弹的战报 */
+export interface PeriodBriefs {
+  week: boolean
+  month: boolean
 }
 
 export interface Settings {
@@ -283,6 +325,13 @@ export interface IncomeSplit {
   fish: number
   overtime: number
   neutral: number
+}
+
+/** 一天里带薪摸鱼的时长与收入 */
+export interface PaidFish {
+  /** 摸鱼类应用在正常计薪时段里的秒数 */
+  seconds: number
+  income: number
 }
 
 export interface Snapshot {

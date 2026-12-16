@@ -12,7 +12,7 @@ import AppSlider from '../../components/ui/AppSlider.vue'
 import AppTagInput from '../../components/ui/AppTagInput.vue'
 import AppToggle from '../../components/ui/AppToggle.vue'
 import { model } from '../../composables/model'
-import { t } from '../../i18n'
+import { currentLocale, t } from '../../i18n'
 import { useSettingsStore } from '../../stores/settings'
 
 const settings = useSettingsStore()
@@ -41,7 +41,10 @@ const ITEMS = computed(() =>
       ['wish', t('float.item.wish')],
       ['character', t('float.item.character')],
     ] as const
-  ).map(([key, label]) => ({ key: key as keyof ShowItems, label })),
+  )
+    // 农历只有中文写法：换成别的语言就不给这个开关了
+    .filter(([key]) => key !== 'lunar' || currentLocale() === 'zh-CN')
+    .map(([key, label]) => ({ key: key as keyof ShowItems, label })),
 )
 
 const form = model<Form>(() => s.value.display.form, (v) => void api.setForm(v).catch(console.error))

@@ -1,4 +1,6 @@
 // 格式化工具：金额、时长、日期。全部是纯函数，便于测试。
+// 日期写法和紧凑金额的单位跟着界面语言走，所以这里会读当前语言。
+import { currentLocale, t } from '../i18n'
 
 const formatterCache = new Map<string, Intl.NumberFormat>()
 
@@ -16,15 +18,36 @@ export function formatNumber(value: number, decimals = 0): string {
   return formatter.format(value)
 }
 
+interface CompactUnit {
+  /** 数值达到多少就改用这一档 */
+  limit: number
+  /** 换算成这一档要除以多少 */
+  scale: number
+  digits: number
+  suffix: string
+}
+
+/** 各语言的紧凑金额单位，从大到小。中文用"万 / 亿"，英文用 k / M */
+const COMPACT_UNITS: Record<ReturnType<typeof currentLocale>, readonly [CompactUnit, CompactUnit]> = {
+  'zh-CN': [
+    { limit: 9999.5e4, scale: 1e8, digits: 2, suffix: '亿' },
+    { limit: 1e4, scale: 1e4, digits: 1, suffix: '万' },
+  ],
+  'en-US': [
+    { limit: 999.5e3, scale: 1e6, digits: 2, suffix: 'M' },
+    { limit: 1e3, scale: 1e3, digits: 1, suffix: 'k' },
+  ],
+}
+
 /**
- * 窄格子（日历、热力图）里的金额：万以下原样取整，之上写成 "1.2万" "3.45亿"，最多五六个字符，
- * 不会被省略号截掉。完整金额放在格子的提示里。
+ * 窄格子（日历、热力图）里的金额：中文写成 "1.2万" "3.45亿"，英文写成 "12k" "1.2M"，
+ * 最多五六个字符，不会被省略号截掉。完整金额放在格子的提示里。
  */
 export function formatCompactAmount(value: number): string {
-  const wan = value / 1e4
-  if (Math.abs(wan) >= 9999.5) return `${Number((value / 1e8).toFixed(2))}亿`
-  if (Math.abs(value) >= 1e4) return `${Number(wan.toFixed(1))}万`
-  return String(Math.round(value))
+  // 从大到小找第一个够得着的档：9999.5 万应该写成 "1亿"，而不是 "10000万"
+  const hit = COMPACT_UNITS[currentLocale()].find((unit) => Math.abs(value) >= unit.limit)
+  if (!hit) return String(Math.round(value))
+  return `${Number((value / hit.scale).toFixed(hit.digits))}${hit.suffix}`
 }
 
 /** 带货币符号的金额 */
@@ -86,22 +109,27 @@ export function formatClock(seconds: number): string {
   return h > 0 ? `${h}:${pad2(m)}:${pad2(sec)}` : `${m}:${pad2(sec)}`
 }
 
-/** "2026-12-10" → "2026年12月10日" */
+/** 带年份的日期："2026-12-10" → "2026年12月10日"（英文 "12/10/2026"） */
 export function formatDateLong(text: string): string {
   const [y, m, d] = text.split('-').map(Number)
-  return `${y}年${m}月${d}日`
+  return t('format.dateLong', { y, m, d })
 }
 
-/** "2026-12-10" → "12月10日" */
+/** 不带年份的日期："2026-12-10" → "12月10日"（英文 "12/10"） */
 export function formatDateShort(text: string): string {
   const [, m, d] = text.split('-').map(Number)
-  return `${m}月${d}日`
+  return t('format.dateShort', { m, d })
 }
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+/** 只说到月："2027-08-15" → "2027 年 8 月"（英文 "8/2027"） */
+export function formatYearMonth(text: string): string {
+  const [y, m] = text.split('-').map(Number)
+  return t('format.yearMonth', { y, m })
+}
 
+/** 星期几："2026-12-10" → "周四"（英文 "Thu"） */
 export function weekdayName(text: string): string {
-  return WEEKDAYS[parseDate(text).getDay()] ?? ''
+  return t(`weekday.${parseDate(text).getDay()}`)
 }
 
 /** 0=周日 … 6=周六 → 1=周一 … 7=周日 */

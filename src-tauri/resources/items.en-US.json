@@ -1,0 +1,10 @@
+[
+  { "name": "cups of coffee", "unit": "", "price": 5 },
+  { "name": "bubble teas", "unit": "", "price": 5 },
+  { "name": "burgers", "unit": "", "price": 8 },
+  { "name": "movie tickets", "unit": "", "price": 12 },
+  { "name": "hotpot dinners", "unit": "", "price": 40 },
+  { "name": "lipsticks", "unit": "", "price": 30 },
+  { "name": "plane tickets", "unit": "", "price": 300 },
+  { "name": "Switch consoles", "unit": "", "price": 450 }
+]

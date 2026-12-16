@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from 'vue'
 
+import { t } from '../../i18n'
 import AppIcon from './AppIcon.vue'
 
 withDefaults(
@@ -39,7 +40,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       >
         <div class="modal__head">
           {{ title }}
-          <button type="button" class="icon-btn modal__close" aria-label="关闭" @click="emit('close')">
+          <button type="button" class="icon-btn modal__close" :aria-label="t('common.close')" @click="emit('close')">
             <AppIcon name="x" :size="16" />
           </button>
         </div>

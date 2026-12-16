@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::settings::{HideMode, Settings};
 use crate::state::{lock, read, state, write, App, Cfg};
-use crate::{autostart, hotkeys, log_error, log_warn, ticker, tray, windows};
+use crate::{autostart, hotkeys, i18n, log_error, log_warn, ticker, tray, windows};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -35,12 +35,27 @@ pub fn apply_frontend(app: &AppHandle, mut incoming: Settings) -> Result<(), Str
     let current = read(&st.cfg).settings.clone();
     incoming.display.positions = current.display.positions;
     incoming.system.last_brief_date = current.system.last_brief_date;
+    incoming.system.last_week_brief = current.system.last_week_brief;
+    incoming.system.last_month_brief = current.system.last_month_brief;
     apply(app, &st, incoming, Mode::Full)
 }
 
 fn apply(app: &AppHandle, st: &Arc<App>, mut next: Settings, mode: Mode) -> Result<(), String> {
     let prev = read(&st.cfg).settings.clone();
     next.normalize();
+
+    let lang_changed = prev.system.language != next.system.language;
+    if lang_changed {
+        i18n::set_lang(i18n::resolve(&next.system.language));
+        // 托盘菜单上的文字是创建时定下的：回到主线程把托盘重建一遍
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Err(e) = tray::rebuild(&handle) {
+                log_warn!("config", "重建托盘菜单失败: {e}");
+            }
+        });
+    }
+
     next.save(&st.paths.settings)?;
 
     *write(&st.cfg) = Arc::new(Cfg::new(next.clone()));
@@ -66,13 +81,13 @@ fn apply(app: &AppHandle, st: &Arc<App>, mut next: Settings, mode: Mode) -> Resu
 
     if prev.hotkeys != next.hotkeys {
         if let Err(e) = hotkeys::apply(app) {
-            windows::toast(app, "热键注册失败", e);
+            windows::toast(app, i18n::tr("setup.hotkeysFailed"), e);
         }
     }
     if prev.system.autostart != next.system.autostart {
         if let Err(e) = autostart::apply(next.system.autostart) {
             log_error!("config", "{e}");
-            windows::toast(app, "开机自启设置失败", e);
+            windows::toast(app, i18n::tr("setup.autostartFailed"), e);
         }
     }
     if prev.privacy != next.privacy || prev.display.always_on_top != next.display.always_on_top {
@@ -91,6 +106,11 @@ fn apply(app: &AppHandle, st: &Arc<App>, mut next: Settings, mode: Mode) -> Resu
     }
 
     lock(&st.inner).force_tick = true;
+    if lang_changed {
+        // "跟随系统"到底是哪门语言由后端定：各窗口先对齐它，再收配置（读配置的窗口会把语言再设一遍）
+        app.emit("ui-language", i18n::lang().code())
+            .map_err(|e| e.to_string())?;
+    }
     app.emit("settings-changed", &next)
         .map_err(|e| e.to_string())?;
     tray::sync(app);

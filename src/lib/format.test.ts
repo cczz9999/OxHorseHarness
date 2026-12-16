@@ -1,16 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
+import { setLang } from '../i18n/index'
 import {
   addDays,
   clamp,
   formatBytes,
   formatClock,
   formatCompactAmount,
+  formatDateLong,
   formatDateShort,
   formatDurationCompact,
   formatHours,
   formatMoney,
   formatNumber,
+  formatYearMonth,
   isoWeekday,
   parseDate,
   parseHm,
@@ -120,5 +123,44 @@ describe('窄格子里的紧凑金额', () => {
   it('接近一亿时进到"亿"', () => {
     expect(formatCompactAmount(99999999)).toBe('1亿')
     expect(formatCompactAmount(123456789)).toBe('1.23亿')
+  })
+})
+
+describe('只到月的日期', () => {
+  it('年月从日期文本里取', () => {
+    expect(formatYearMonth('2027-08-15')).toBe('2027 年 8 月')
+    expect(formatYearMonth('2026-12-01')).toBe('2026 年 12 月')
+  })
+})
+
+describe('日期写法跟着界面语言走', () => {
+  afterEach(() => setLang('zh-CN'))
+
+  it('简体中文', () => {
+    expect(formatDateLong('2026-12-10')).toBe('2026年12月10日')
+    expect(formatDateShort('2026-12-10')).toBe('12月10日')
+    expect(weekdayName('2026-12-10')).toBe('周四')
+  })
+
+  it('English', () => {
+    setLang('en-US')
+    expect(formatDateLong('2026-12-10')).toBe('12/10/2026')
+    expect(formatDateShort('2026-12-10')).toBe('12/10')
+    expect(weekdayName('2026-12-10')).toBe('Thu')
+    expect(weekdayName('2026-12-13')).toBe('Sun')
+  })
+})
+
+describe('紧凑金额的单位跟着界面语言走', () => {
+  afterEach(() => setLang('zh-CN'))
+
+  it('English 用 k 和 M', () => {
+    setLang('en-US')
+    expect(formatCompactAmount(999)).toBe('999')
+    expect(formatCompactAmount(4347.83)).toBe('4.3k')
+    expect(formatCompactAmount(43478.26)).toBe('43.5k')
+    expect(formatCompactAmount(1234567)).toBe('1.23M')
+    // 999.5k 进位到 1M，而不是 1000k
+    expect(formatCompactAmount(999600)).toBe('1M')
   })
 })

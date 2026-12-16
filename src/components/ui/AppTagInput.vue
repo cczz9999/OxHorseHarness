@@ -2,6 +2,7 @@
 // 可增删的字符串清单：摸鱼/搬砖应用名单、自定义语录等
 import { computed, ref } from 'vue'
 
+import { t } from '../../i18n'
 import AppIcon from './AppIcon.vue'
 
 const props = withDefaults(
@@ -66,7 +67,7 @@ function onKey(event: KeyboardEvent) {
         :class="{ 'tag--fish': variant === 'fish' }"
       >
         {{ item }}
-        <button type="button" class="tag__remove" :aria-label="`移除 ${item}`" @click="remove(item)">
+        <button type="button" class="tag__remove" :aria-label="t('common.removeItem', { item })" @click="remove(item)">
           <AppIcon name="x" :size="12" :stroke-width="2.5" />
         </button>
       </span>

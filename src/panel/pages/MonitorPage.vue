@@ -1,23 +1,26 @@
 <script setup lang="ts">
 // 摸鱼统计：今日收入分账、应用排行（点一下就能归类）、每日摸鱼日报
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 import { api } from '../../api'
-import type { AppCategory, AppUsage, DayRecord, ManualMode } from '../../api/types'
+import type { AppCategory, AppUsage, DayRecord, ManualMode, PaidFish } from '../../api/types'
 import AppBtn from '../../components/ui/AppBtn.vue'
 import AppIcon from '../../components/ui/AppIcon.vue'
 import AppSegmented from '../../components/ui/AppSegmented.vue'
+import PaidFishNote from '../../components/PaidFishNote.vue'
 import UsageRank from '../../components/UsageRank.vue'
 import { t } from '../../i18n'
 import { addDays, formatHours, formatMoney, parseDate, toDateText } from '../../lib/format'
-import { usageToCsv } from '../../lib/stats'
+import { fishSeconds, usageToCsv } from '../../lib/stats'
 import { useFeedbackStore } from '../../stores/feedback'
 import { useLiveStore } from '../../stores/live'
+import { usePanelStore } from '../../stores/panel'
 import { useSettingsStore } from '../../stores/settings'
 
 const live = useLiveStore()
 const settings = useSettingsStore()
 const feedback = useFeedbackStore()
+const panel = usePanelStore()
 
 const snap = computed(() => live.snap)
 const s = computed(() => settings.settings!)
@@ -54,12 +57,24 @@ async function load(): Promise<void> {
 // 跨零点、切换手动模式后重新读取
 watch([today, monitorOn, () => s.value.monitor.manual], () => void load(), { immediate: true })
 
-// 后端每秒都在累计，这里定时刷新让排行跟着动
+// 后端每秒都在累计，这里定时刷新让排行跟着动。
+// 只在"面板露着、而且正停在摸鱼页"时才轮询：收在托盘里或者切到别的页时，没有任何人会看它
 let refreshTimer = 0
-onMounted(() => {
-  refreshTimer = window.setInterval(() => void load(), 5000)
-})
-onBeforeUnmount(() => window.clearInterval(refreshTimer))
+function stopRefreshing(): void {
+  window.clearInterval(refreshTimer)
+  refreshTimer = 0
+}
+watch(
+  () => panel.visible && panel.page === 'monitor',
+  (on) => {
+    stopRefreshing()
+    if (!on) return
+    void load()
+    refreshTimer = window.setInterval(() => void load(), 5000)
+  },
+  { immediate: true },
+)
+onBeforeUnmount(stopRefreshing)
 
 const split = computed(() => {
   const income = snap.value?.income ?? { work: 0, fish: 0, overtime: 0, neutral: 0 }
@@ -77,6 +92,8 @@ const trackedSeconds = computed(() =>
 )
 
 const topApps = computed(() => usage.value.slice(0, 10))
+/** 今天带薪摸鱼了多久；换来多少钱在实时快照里（income.fish） */
+const todayFishSeconds = computed(() => fishSeconds(usage.value))
 
 const CATEGORY_ORDER: AppCategory[] = ['work', 'fish', 'neutral']
 
@@ -108,6 +125,7 @@ function cycleCategory(item: AppUsage): void {
 const reportDate = ref('')
 const reportUsage = ref<AppUsage[]>([])
 const report = ref<DayRecord | null>(null)
+const reportFish = ref<PaidFish | null>(null)
 
 watch(
   today,
@@ -120,15 +138,25 @@ watch(
 watch(reportDate, async (value) => {
   reportUsage.value = []
   report.value = null
+  reportFish.value = null
   if (!value) return
-  const [rows, days] = await Promise.all([
+  const [rows, days, fish] = await Promise.all([
     api.getAppUsage(value).catch(() => []),
     api.getDaily(value, value).catch(() => []),
+    api.paidFish(value).catch(() => null),
   ])
   reportUsage.value = rows
   report.value = days[0] ?? null
+  reportFish.value = fish
   // immediate：日期可能在监听器注册之前就已经就绪
 }, { immediate: true })
+
+/** 日报里的带薪摸鱼：看的就是今天时，后端库里那份每 30 秒才更新一次，改用实时数据 */
+const reportFishView = computed<PaidFish | null>(() => {
+  if (reportDate.value !== today.value) return reportFish.value
+  if (!monitorOn.value) return null
+  return { seconds: todayFishSeconds.value, income: snap.value?.income.fish ?? 0 }
+})
 
 const canGoForward = computed(() => !!today.value && reportDate.value < today.value)
 
@@ -198,6 +226,12 @@ async function enable(): Promise<void> {
           </li>
           <li v-if="!split.length" class="faint">{{ t('monitor.noData') }}</li>
         </ul>
+        <PaidFishNote
+          :seconds="todayFishSeconds"
+          :income="snap?.income.fish ?? 0"
+          :currency="salary.currency"
+          :decimals="salary.decimals"
+        />
         <p class="faint monitor__tip">
           {{ t('monitor.tracked', { time: formatHours(trackedSeconds) }) }}
         </p>
@@ -247,6 +281,14 @@ async function enable(): Promise<void> {
           </div>
         </dl>
         <p v-else class="faint">{{ t('monitor.noReport') }}</p>
+        <PaidFishNote
+          v-if="reportFishView"
+          class="monitor__paidfish"
+          :seconds="reportFishView.seconds"
+          :income="reportFishView.income"
+          :currency="salary.currency"
+          :decimals="salary.decimals"
+        />
 
         <UsageRank v-if="reportTop.length" :rows="reportTop" :total="reportTotal" />
       </div>

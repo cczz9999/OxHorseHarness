@@ -179,6 +179,25 @@ export const zhCN: Dict = {
   'brief.topApps': '昨天用得最多的应用',
   'brief.claim': '收下 {amount}',
 
+  // ─────────────── 周报 / 月报 ───────────────
+  'stats.report': '战报',
+  'report.weekTitle': '周报',
+  'report.monthTitle': '月报',
+  'report.earned': '这一期一共赚到了',
+  'report.lastWeek': '上一周',
+  'report.lastMonth': '上个月',
+  'report.more': '比{period}多赚 {money}（+{percent}%）',
+  'report.less': '比{period}少赚 {money}（-{percent}%）',
+  'report.same': '和{period}持平',
+  'report.days': '出勤',
+  'report.daysValue': '{n} 天',
+  'report.fish': '摸鱼时长',
+  'report.topApps': '用得最多的应用',
+  'report.verdict.rest': '这一期没上班。休息也是一种收入。',
+  'report.verdict.overtime': '加了不少班，钱是赚到了，人也记得歇。',
+  'report.verdict.fish': '带薪摸鱼摸出了水平，班味淡了不少。',
+  'report.verdict.steady': '稳稳当当的一期，钱一分不少地到账了。',
+
   // ─────────────── 统计 ───────────────
   'stats.export': '导出 CSV',
   'stats.exported': '已导出',
@@ -255,6 +274,24 @@ export const zhCN: Dict = {
   'wishes.cardTarget': '今日应得 {target}',
   'wishes.cardEquivalent': '{count} {unit}{name}',
 
+  // ─────────────── 裸辞倒计时 ───────────────
+  'freedom.title': '裸辞倒计时',
+  'freedom.desc': '填一个目标存款，看看离"随时可以走"还有多远。数字只存在这台电脑上。',
+  'freedom.target': '目标存款',
+  'freedom.saved': '已经攒了',
+  'freedom.monthly': '每月能存',
+  'freedom.monthlyHint': '"每月能存"按扣掉房租、吃饭这些必须花的之后算。',
+  'freedom.savedSoFar': '已攒 {percent}%',
+  'freedom.left': '还差 {money}',
+  'freedom.months': '再攒 {n} 个月',
+  'freedom.month': '再攒 1 个月',
+  'freedom.until': '{date}就能裸辞',
+  'freedom.doneTitle': '已经攒够了',
+  'freedom.doneText': '随时可以裸辞。当然，攒得越多底气越足。',
+  'freedom.noMonthly': '填上"每月能存"，就能算出日期',
+  'freedom.setup': '填上目标存款，开始倒计时',
+  'format.yearMonth': '{y} 年 {m} 月',
+
   // ─────────────── 摸鱼统计 ───────────────
   'monitor.pageDesc': '看看今天的时间都花在了哪些应用上，以及它们各自"赚"了多少。',
   'monitor.desc': '记录前台应用的使用时长，把收入拆成搬砖、摸鱼和加班几条线。',
@@ -291,6 +328,12 @@ export const zhCN: Dict = {
   'monitor.noReport': '这一天没有记录',
   'monitor.reportTitle': '摸鱼日报',
   'monitor.fishMinutes': '摸鱼分钟',
+  'monitor.paidFish': '带薪摸鱼 {time}，白拿 {money}',
+  'monitor.paidFishEquals': '够买 {count} {unit}{name}',
+  'monitor.paidFishAlmost': '再攒一点就能买 {count} {unit}{name}',
+  'monitor.durationHm': '{h} 小时 {m} 分',
+  'monitor.durationH': '{h} 小时',
+  'monitor.durationM': '{m} 分钟',
 
   // ─────────────── 设置：薪资 ───────────────
   'settings.sections.pay': '薪资与计薪',
@@ -416,6 +459,8 @@ export const zhCN: Dict = {
   'theme.bg.pick': '选择文件…',
   'theme.bg.clear': '清除',
   'theme.bg.done': '背景已更新',
+  'theme.bg.pauseWhenOff': '下班后暂停视频',
+  'theme.bg.pauseWhenOffHint': '休息日、请假、下班后金额不再变化，视频背景跟着停下，省电也省风扇。悬浮窗被隐藏时也会停下',
 
   // ─────────────── 设置：提醒 ───────────────
   'reminder.desc': '提醒以桌面气泡的形式弹出，每一条都可以单独开关。',
@@ -441,6 +486,15 @@ export const zhCN: Dict = {
   'reminder.dnd': '免打扰时段',
   'reminder.dndHint': '这段时间内不弹任何提醒和动画',
   'reminder.dndTime': '时段',
+  'reminder.healthTitle': '健康提醒',
+  'reminder.healthHint':
+    '按你在电脑前连续待了多久计时，中途走开超过 5 分钟就重新算。只在计薪的时段提醒，也受免打扰时段约束。',
+  'reminder.health.sit': '久坐提醒',
+  'reminder.health.sitHint': '坐久了就起来活动一下',
+  'reminder.health.eye': '护眼提醒',
+  'reminder.health.eyeHint': '每 20 分钟看看 6 米以外的地方 20 秒（20-20-20 法则）',
+  'reminder.health.water': '喝水提醒',
+  'reminder.health.waterHint': '定时喝口水，别等渴了才喝',
 
   // ─────────────── 设置：隐私 ───────────────
   'privacy.desc': '数据都留在这台电脑上；在别人面前也能把金额藏起来。',
@@ -532,4 +586,53 @@ export const zhCN: Dict = {
   'about.project': '项目主页',
   'about.projectHint': '源代码、问题反馈和新版本都在这里',
   'about.libs': '用到的开源项目',
+
+  // ─────────────── 语言 ───────────────
+  'system.languageTitle': '界面语言',
+  'system.languageHint': '跟随系统时，按 Windows 的显示语言决定。',
+  'system.language.zh-CN': '简体中文',
+  'system.language.en-US': 'English',
+  'system.language.system': '跟随系统',
+
+  // ─────────────── 通用 ───────────────
+  'common.minutesShort': '分钟',
+  'common.removeItem': '移除 {item}',
+
+  // ─────────────── 日期 ───────────────
+  'format.dateLong': '{y}年{m}月{d}日',
+  'format.dateShort': '{m}月{d}日',
+  'weekday.0': '周日',
+  'weekday.1': '周一',
+  'weekday.2': '周二',
+  'weekday.3': '周三',
+  'weekday.4': '周四',
+  'weekday.5': '周五',
+  'weekday.6': '周六',
+
+  // ─────────────── CSV 导出的表头（逗号分隔，表头本身不能带逗号） ───────────────
+  'csv.dailyColumns': '日期,收入,计薪小时,加班小时,状态,摸鱼分钟,搬砖分钟,中性分钟',
+  'csv.usageColumns': '应用,分类,正常计薪分钟,加班分钟',
+
+  // ─────────────── 今日战绩卡（画在图片上的文字） ───────────────
+  'card.title': '牛马搭子 · 今日战绩',
+  'card.month': '本月累计',
+  'card.overtime': '加班',
+  'card.equivalent': '相当于',
+  'card.footer': '牛马搭子 OxHorseHarness · 看清每一秒的价值',
+  'card.quoteWrap': '「{quote}」',
+
+  // ─────────────── 悬浮窗与全屏看板上的语录 ───────────────
+  'float.quoteWrap': '「{quote}」',
+
+  // ─────────────── 桌宠的表情 ───────────────
+  'petWindow.mood.work': '搬砖',
+  'petWindow.mood.workText': '睁眼盯着屏幕',
+  'petWindow.mood.break': '午休 / 加班',
+  'petWindow.mood.breakText': '闭眼歇一会儿',
+  'petWindow.mood.rest': '休息日 / 下班',
+  'petWindow.mood.restText': '笑眼开心',
+
+  // ─────────────── 气泡通知（浏览器预览时的示例） ───────────────
+  'toast.sampleTitle': '下班啦',
+  'toast.sampleBody': '今日入账 ¥434.78',
 }

@@ -23,6 +23,7 @@ import { classifyDay, dailyToCsv, monthGrid, monthRange, summarize, weekRange, t
 import { useFeedbackStore } from '../../stores/feedback'
 import { useLiveStore } from '../../stores/live'
 import { useSettingsStore } from '../../stores/settings'
+import PeriodBrief from '../PeriodBrief.vue'
 
 const live = useLiveStore()
 const settings = useSettingsStore()
@@ -95,6 +96,23 @@ const month = computed(() => {
   const range = monthRange(view.value.year, view.value.month)
   return summarize(records.value.filter((r) => r.date >= range.from && r.date <= range.to))
 })
+
+// ─────────────── 周报 / 月报 ───────────────
+type ReportKind = 'week' | 'month'
+
+/** 手动打开的战报：看的是本周、或者正在看的那个月，到今天为止 */
+const report = ref<{ kind: ReportKind; from: string; to: string } | null>(null)
+
+function openReport(kind: ReportKind): void {
+  const date = today.value
+  if (!date) return
+  const range =
+    kind === 'week'
+      ? weekRange(date)
+      : // 正在看的月份比现在还晚时，只算到今天
+        { from: monthRange(view.value.year, view.value.month).from, to: date }
+  report.value = { kind, ...range }
+}
 
 // ─────────────── 热力图 ───────────────
 const grid = computed(() => monthGrid(view.value.year, view.value.month))
@@ -211,7 +229,10 @@ async function exportCsv(): Promise<void> {
 
     <div class="ranges">
       <div class="card range">
-        <h3 class="card__title">{{ t('stats.week') }}</h3>
+        <header class="range__head">
+          <h3 class="card__title">{{ t('stats.week') }}</h3>
+          <AppBtn size="sm" variant="ghost" @click="openReport('week')">{{ t('stats.report') }}</AppBtn>
+        </header>
         <p class="range__big num">{{ money(week.earned) }}</p>
         <dl class="range__facts">
           <div><dt>{{ t('stats.avgDaily') }}</dt><dd class="num">{{ money(week.avgDaily) }}</dd></div>
@@ -220,7 +241,10 @@ async function exportCsv(): Promise<void> {
         </dl>
       </div>
       <div class="card range">
-        <h3 class="card__title">{{ monthTitle }}</h3>
+        <header class="range__head">
+          <h3 class="card__title">{{ monthTitle }}</h3>
+          <AppBtn size="sm" variant="ghost" @click="openReport('month')">{{ t('stats.report') }}</AppBtn>
+        </header>
         <p class="range__big num">{{ money(month.earned) }}</p>
         <dl class="range__facts">
           <div><dt>{{ t('stats.avgDaily') }}</dt><dd class="num">{{ money(month.avgDaily) }}</dd></div>
@@ -287,6 +311,8 @@ async function exportCsv(): Promise<void> {
       <h3 class="card__title">{{ t('stats.topApps') }}</h3>
       <UsageRank :rows="topApps" />
     </div>
+
+    <PeriodBrief v-if="report" :key="report.kind" v-bind="report" @close="report = null" />
   </div>
 </template>
 
@@ -451,6 +477,17 @@ async function exportCsv(): Promise<void> {
 
 .ranges .card + .card {
   margin-top: 0;
+}
+
+.range__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.range__head .card__title {
+  margin-bottom: 0;
 }
 
 .range__big {

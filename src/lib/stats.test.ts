@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
-import type { DayRecord } from '../api/types'
+import type { AppCategory, AppUsage, DayRecord } from '../api/types'
 import {
   barColors,
+  bestEquivalence,
   classifyDay,
   dailyToCsv,
+  equivalenceParams,
+  fishSeconds,
   monthGrid,
   monthRange,
+  pickEquivalence,
+  previousMonthRange,
+  previousWeekRange,
+  rangeBefore,
+  roundCount,
   summarize,
   usageToCsv,
   weekRange,
@@ -162,5 +170,86 @@ describe('排行配色', () => {
     const [a, b] = pair!
     const alone = colorOf([b], b)!
     expect(colorOf([a, b], b)).toBe((alone + 1) % 8)
+  })
+})
+
+describe('带薪摸鱼', () => {
+  const usage = (process: string, seconds: number, otSeconds: number, category: AppCategory): AppUsage => ({
+    date: '2026-12-10',
+    process,
+    seconds,
+    otSeconds,
+    category,
+  })
+  const items = [
+    { name: '奶茶', unit: '杯', price: 20 },
+    { name: '电影票', unit: '张', price: 50 },
+    { name: 'Switch', unit: '台', price: 2099 },
+  ]
+
+  it('只算摸鱼应用在正常计薪时段的秒数', () => {
+    const total = fishSeconds([
+      usage('chrome', 1200, 300, 'fish'),
+      usage('code', 9000, 0, 'work'),
+      usage('bilibili', 600, 0, 'fish'),
+    ])
+    expect(total).toBe(1800)
+    expect(fishSeconds([])).toBe(0)
+  })
+
+  it('换得起的里面挑数量最多的，数量留一位小数', () => {
+    expect(bestEquivalence(65, items)).toEqual({ name: '奶茶', unit: '杯', count: 3.25 })
+    expect(roundCount(bestEquivalence(65, items)!.count)).toBe(3.3)
+  })
+
+  it('都换不起时给出最接近的那件', () => {
+    expect(bestEquivalence(4, items)?.name).toBe('奶茶')
+  })
+
+  it('没有有效单价的物品时没有结果', () => {
+    expect(bestEquivalence(100, [{ name: '白送', unit: '份', price: 0 }])).toBeNull()
+    expect(bestEquivalence(100, [])).toBeNull()
+  })
+
+  it('算好数量的清单里也是同一个挑法', () => {
+    const counted = [
+      { name: '奶茶', unit: '杯', count: 3.25 },
+      { name: 'Switch', unit: '台', count: 0.03 },
+      { name: '咖啡', unit: '杯', count: 3.25 },
+    ]
+    expect(pickEquivalence(counted)).toEqual({ name: '奶茶', unit: '杯', count: 3.25 })
+    expect(pickEquivalence([{ name: 'Switch', unit: '台', count: 0.03 }])?.name).toBe('Switch')
+    expect(pickEquivalence([])).toBeNull()
+    // 句子里要填的三样：数量已经取整
+    expect(equivalenceParams(counted[0])).toEqual({ count: 3.3, unit: '杯', name: '奶茶' })
+  })
+
+  it('上了两位数就取整', () => {
+    expect(roundCount(12.4)).toBe(12)
+    expect(roundCount(9.96)).toBe(10)
+  })
+})
+
+describe('战报的日期范围', () => {
+  it('上一个完整的星期是上周一到上周日，周内任何一天算出来都一样', () => {
+    expect(previousWeekRange('2026-12-14')).toEqual({ from: '2026-12-07', to: '2026-12-13' })
+    expect(previousWeekRange('2026-12-20')).toEqual({ from: '2026-12-07', to: '2026-12-13' })
+    expect(previousWeekRange('2027-01-01')).toEqual({ from: '2026-12-21', to: '2026-12-27' })
+  })
+
+  it('上一个完整的自然月', () => {
+    expect(previousMonthRange('2026-12-15')).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+    expect(previousMonthRange('2027-01-01')).toEqual({ from: '2026-12-01', to: '2026-12-31' })
+  })
+
+  it('周报的对比期整体往前挪一个星期', () => {
+    expect(rangeBefore({ from: '2026-12-14', to: '2026-12-16' }, 'week')).toEqual({ from: '2026-12-07', to: '2026-12-09' })
+    expect(rangeBefore({ from: '2026-12-07', to: '2026-12-13' }, 'week')).toEqual({ from: '2026-11-30', to: '2026-12-06' })
+  })
+
+  it('整个月的月报对比上一个自然月；不满一个月的对比紧挨在前面、天数相同的一段', () => {
+    expect(rangeBefore({ from: '2026-12-01', to: '2026-12-31' }, 'month')).toEqual({ from: '2026-11-01', to: '2026-11-30' })
+    expect(rangeBefore({ from: '2027-01-01', to: '2027-01-31' }, 'month')).toEqual({ from: '2026-12-01', to: '2026-12-31' })
+    expect(rangeBefore({ from: '2026-12-01', to: '2026-12-10' }, 'month')).toEqual({ from: '2026-11-21', to: '2026-11-30' })
   })
 })

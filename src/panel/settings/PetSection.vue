@@ -46,9 +46,18 @@ const characters = computed(() =>
       <h3 class="card__title">{{ t('petWindow.moodTitle') }}</h3>
       <p class="card__desc">{{ t('petWindow.moodHint') }}</p>
       <ul class="moods">
-        <li><span class="moods__key">搬砖</span><span class="moods__val">睁眼盯着屏幕</span></li>
-        <li><span class="moods__key">午休 / 加班</span><span class="moods__val">闭眼歇一会儿</span></li>
-        <li><span class="moods__key">休息日 / 下班</span><span class="moods__val">笑眼开心</span></li>
+        <li>
+          <span class="moods__key">{{ t('petWindow.mood.work') }}</span>
+          <span class="moods__val">{{ t('petWindow.mood.workText') }}</span>
+        </li>
+        <li>
+          <span class="moods__key">{{ t('petWindow.mood.break') }}</span>
+          <span class="moods__val">{{ t('petWindow.mood.breakText') }}</span>
+        </li>
+        <li>
+          <span class="moods__key">{{ t('petWindow.mood.rest') }}</span>
+          <span class="moods__val">{{ t('petWindow.mood.restText') }}</span>
+        </li>
       </ul>
     </div>
   </section>

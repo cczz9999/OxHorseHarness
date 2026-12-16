@@ -14,6 +14,7 @@ import {
   weekdayName,
 } from '../lib/format'
 import { useLunar } from '../lib/lunar'
+import { equivalenceParams, pickEquivalence } from '../lib/stats'
 import { useLiveStore } from '../stores/live'
 import { useSettingsStore } from '../stores/settings'
 import MoneyText from '../components/MoneyText.vue'
@@ -130,20 +131,16 @@ const paydayText = computed(() => {
   return t('float.paydayIn', { days: s.daysToPayday, date: formatDateShort(s.nextPayday) })
 })
 
-// 等价换算：优先挑"已经换得到"的东西里最贵的那件，最有成就感
+// 等价换算：挑"已经换得到"的东西里数量最多的那件，最有成就感
 const equivalent = computed(() => {
   const s = snap.value
-  if (!s || s.earned <= 0 || !s.equivalents.length) return null
-  const affordable = s.equivalents.filter((item) => item.count >= 1)
-  const list = affordable.length ? affordable : s.equivalents
-  return [...list].sort((a, b) => b.count - a.count || b.name.localeCompare(a.name))[0]
+  if (!s || s.earned <= 0) return null
+  return pickEquivalence(s.equivalents)
 })
 
 const equivalentText = computed(() => {
   const item = equivalent.value
-  if (!item) return ''
-  const count = item.count >= 10 ? Math.round(item.count) : Math.round(item.count * 10) / 10
-  return t('float.equivalent', { count, unit: item.unit, name: item.name })
+  return item ? t('float.equivalent', equivalenceParams(item)) : ''
 })
 
 const wish = computed(() => snap.value?.wishes[0] ?? null)
@@ -245,7 +242,7 @@ const lunchNote = computed(() => (snap.value?.state === 'lunch' && snap.value.lu
       </div>
     </div>
 
-    <p v-if="show?.quote && snap.quote" class="fcard__quote">「{{ snap.quote }}」</p>
+    <p v-if="show?.quote && snap.quote" class="fcard__quote">{{ t('float.quoteWrap', { quote: snap.quote }) }}</p>
     <p v-if="show?.equivalents && equivalentText && !hidden" class="fcard__equiv num">{{ equivalentText }}</p>
 
     <PetCat v-if="show?.character" :state="state" />

@@ -5,11 +5,14 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use chrono::NaiveDate;
+
 use crate::db::AppUsage;
-use crate::engine::{IncomeSplit, Snapshot, ST_LUNCH, ST_OVERTIME, ST_WORKING};
+use crate::engine::{Amounts, Engine, IncomeSplit, Snapshot, ST_LUNCH, ST_OVERTIME, ST_WORKING};
 use crate::platform;
 use crate::settings::ManualMode;
 use crate::state::{lock, read, App, UsageAcc};
+use crate::timeutil::fmt_date;
 
 /// 用户离开超过这么久就不再计时
 pub const IDLE_SKIP_SECS: u64 = 300;
@@ -132,6 +135,27 @@ pub fn income_split(st: &Arc<App>, snap: &Snapshot) -> IncomeSplit {
     split
 }
 
+/// 一天里"带薪摸鱼"的时长（秒）和它换来的钱
+pub fn paid_fish(st: &Arc<App>, engine: &Engine, date: NaiveDate) -> (i64, f64) {
+    let seconds = st
+        .db
+        .get_daily(&fmt_date(date))
+        .ok()
+        .flatten()
+        .map(|r| r.fish_seconds)
+        .unwrap_or(0)
+        .max(0);
+    (seconds, fish_income(seconds, &engine.day_amounts(date)))
+}
+
+/// 摸鱼的每一秒都按那天正常计薪时段的每秒薪算钱（加班时段的秒数本来就不记在摸鱼里）
+fn fish_income(seconds: i64, day: &Amounts) -> f64 {
+    if day.planned <= 0 {
+        return 0.0;
+    }
+    seconds as f64 * day.target / day.planned as f64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +178,22 @@ mod tests {
         );
         assert_eq!(category(&work, &fish, "wechat", ManualMode::Work), "work");
         assert_eq!(category(&work, &fish, "code", ManualMode::Fish), "fish");
+    }
+
+    #[test]
+    fn fish_income_uses_the_regular_rate_of_that_day() {
+        // 28800 秒赚 400 元：摸鱼 3600 秒（一小时）就是 50 元，和加班倍率无关
+        let day = Amounts {
+            earned: 0.0,
+            work: 0,
+            overtime: 0,
+            target: 400.0,
+            cap: 600.0,
+            planned: 28800,
+            ot_max: 7200,
+        };
+        assert!((fish_income(3600, &day) - 50.0).abs() < 1e-9);
+        // 休息日没有计薪时段：不产生收入
+        assert_eq!(fish_income(3600, &Amounts { planned: 0, ..day }), 0.0);
     }
 }

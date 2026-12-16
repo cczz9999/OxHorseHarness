@@ -8,6 +8,7 @@ import AppBtn from '../../components/ui/AppBtn.vue'
 import AppField from '../../components/ui/AppField.vue'
 import AppIcon from '../../components/ui/AppIcon.vue'
 import AppModal from '../../components/ui/AppModal.vue'
+import AppSegmented from '../../components/ui/AppSegmented.vue'
 import AppToggle from '../../components/ui/AppToggle.vue'
 import { model } from '../../composables/model'
 import { t } from '../../i18n'
@@ -20,6 +21,16 @@ const settings = useSettingsStore()
 const live = useLiveStore()
 const feedback = useFeedbackStore()
 const s = computed(() => settings.settings!)
+
+// ─────────────── 界面语言 ───────────────
+const LANGUAGES = computed(() => [
+  { value: 'zh-CN', label: t('system.language.zh-CN') },
+  { value: 'en-US', label: t('system.language.en-US') },
+  { value: 'system', label: t('system.language.system') },
+])
+const language = model(() => s.value.system.language, (v) =>
+  void settings.patch('system', { language: v }),
+)
 
 const autostart = model(() => s.value.system.autostart, (v) =>
   void settings.patch('system', { autostart: v }),
@@ -212,6 +223,12 @@ async function resetAll(): Promise<void> {
   <section>
     <h2 class="section-title">{{ t('settings.sections.system') }}</h2>
     <p class="section-desc">{{ t('system.desc') }}</p>
+
+    <div class="card">
+      <h3 class="card__title">{{ t('system.languageTitle') }}</h3>
+      <p class="card__desc">{{ t('system.languageHint') }}</p>
+      <AppSegmented v-model="language" :options="LANGUAGES" />
+    </div>
 
     <div class="card">
       <AppField :label="t('system.autostart')" :hint="t('system.autostartHint')">

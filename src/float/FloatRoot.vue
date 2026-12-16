@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // 悬浮窗根组件：卡片 / 迷你条切换、拖动、双击切换形态、右键菜单、尺寸回报、背景。
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 import { api, isTauri } from '../api'
+import { usePauseWhenHidden } from '../composables/usePauseWhenHidden'
 import { useTheme } from '../composables/useTheme'
 import { useLiveStore } from '../stores/live'
 import { useSettingsStore } from '../stores/settings'
@@ -25,7 +26,9 @@ const previewMenu = ref<{ x: number; y: number } | null>(null)
 const ready = computed(() => settings.ready && live.snap !== null)
 const form = computed(() => settings.settings?.display.form ?? 'card')
 
-const background = computed(() => settings.settings?.display.background ?? { kind: 'none', file: '' })
+const background = computed(
+  () => settings.settings?.display.background ?? { kind: 'none', file: '', pauseWhenOff: true },
+)
 
 const backdrop = computed<Backdrop>(() =>
   background.value.kind === 'gradient'
@@ -43,6 +46,25 @@ const miniBackdrop = computed<'solid' | 'gradient'>(() =>
 
 const mediaUrl = computed(() => api.fileUrl(background.value.file))
 
+// ─────────────── 背景什么时候该停 ───────────────
+/** 悬浮窗此刻在屏幕上是否看得见。窗口的 hide() 不改变页面的 visibilityState，只能靠后端通知 */
+const floatVisible = shallowRef(true)
+/** 浏览器预览时用：标签页切到了后台 */
+const pageHidden = shallowRef(document.hidden)
+/** 金额不再涨、也没有倒计时的状态 */
+const QUIET_STATES = new Set(['off', 'rest', 'leave'])
+
+const pauseWhenOff = computed(() => background.value.pauseWhenOff ?? true)
+/** 窗口看不见，或者（设置允许时）金额已经不在动：这时逐帧画视频只是在耗电 */
+const backdropPaused = computed(
+  () =>
+    !floatVisible.value ||
+    pageHidden.value ||
+    (pauseWhenOff.value && QUIET_STATES.has(live.snap?.state ?? '')),
+)
+// 被收起来时页面里的动画（呼吸的小圆点、卡片的漂移）也一并停掉
+usePauseWhenHidden(floatVisible)
+
 // 三层透明度：背景、信息卡、整体
 const rootStyle = computed<Record<string, string>>(() => {
   const opacity = settings.settings?.display.opacity
@@ -56,6 +78,7 @@ const rootStyle = computed<Record<string, string>>(() => {
 let observer: ResizeObserver | null = null
 let frame = 0
 let stopMenu: (() => void) | null = null
+let stopVisibility: (() => void) | null = null
 
 /** 把内容的实际尺寸报给后端，让窗口贴合内容 */
 function report() {
@@ -117,14 +140,24 @@ onMounted(async () => {
   stopMenu = await api.onMenuRequest((pos) => {
     previewMenu.value = pos
   })
+  stopVisibility = await api.onFloatVisibility((visible) => {
+    floatVisible.value = visible
+  })
+  document.addEventListener('visibilitychange', onVisibility)
   scheduleReport()
 })
 
+function onVisibility(): void {
+  pageHidden.value = document.hidden
+}
+
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', onMouseDown, true)
+  document.removeEventListener('visibilitychange', onVisibility)
   observer?.disconnect()
   live.stop()
   stopMenu?.()
+  stopVisibility?.()
   if (frame) cancelAnimationFrame(frame)
 })
 </script>
@@ -140,6 +173,7 @@ onBeforeUnmount(() => {
       v-if="cardBackdrop === 'media'"
       :kind="background.kind === 'video' ? 'video' : 'image'"
       :src="mediaUrl"
+      :paused="backdropPaused"
     />
     <FloatCard v-if="ready && form === 'card'" :backdrop="cardBackdrop" />
     <FloatMini v-else-if="ready" :backdrop="miniBackdrop" />

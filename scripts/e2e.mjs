@@ -519,7 +519,7 @@ try {
     assert(value >= lowest - 0.01 && value <= highest + 0.01, `悬浮窗显示 ${shown}，引擎算出 ${current.earned.toFixed(2)}`);
   });
 
-  await check("心跳在走，数字每秒刷新", async () => {
+  await check("心跳在走，数字每秒刷新", async (done) => {
     const first = await snapshot();
     await sleep(2200);
     const second = await snapshot();
@@ -527,6 +527,23 @@ try {
     if (first.state === "working") {
       assert(second.earned > first.earned, "上班中金额应当持续上涨");
     }
+    // 悬浮窗页面得真的每秒收到一次。曾经因为"过了多久"截成整秒，隔一次才够一秒，变成两秒一刷
+    const updates = await cdp.evaluate(
+      float,
+      `(async () => {
+        const read = () => document.querySelector('#app').__vue_app__.config.globalProperties.$pinia.state.value.live.snap.now
+        let last = read()
+        let changes = 0
+        const end = Date.now() + 5200
+        while (Date.now() < end) {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+          if (read() !== last) { last = read(); changes += 1 }
+        }
+        return changes
+      })()`,
+    );
+    assert(updates >= 4, `悬浮窗 5 秒里只刷新了 ${updates} 次，应当每秒一次`);
+    done(`悬浮窗 5 秒里刷新了 ${updates} 次`);
   });
 
   await check("改工资立即生效：月薪翻倍，每秒薪翻倍", async () => {
@@ -754,6 +771,40 @@ try {
     }
   });
 
+  await check("窗口收起来后页面里的动画跟着暂停，再露面时恢复", async (done) => {
+    // WebView 不知道窗口被 hide() 了，动画会照常逐帧跑：收起来的窗口靠这个记号把动画停掉
+    const hidden = (session) =>
+      cdp.evaluate(session, "document.documentElement.classList.contains('window-hidden')");
+    // 只数 animation（一直在跑的那种），过渡本来就是一闪而过的
+    const running = (session) =>
+      cdp.evaluate(
+        session,
+        "document.getAnimations().filter((a) => a.playState === 'running' && a.constructor.name === 'CSSAnimation').length",
+      );
+
+    assert((await hidden(float)) === false, "显示着的悬浮窗不应当带着'已隐藏'的记号");
+    await invoke("toggle_float_visible");
+    await waitFor(async () => (await hidden(float)) === true, 5000, "悬浮窗隐藏后动画没有暂停");
+    assert((await running(float)) === 0, "悬浮窗隐藏后还有动画在跑");
+    await invoke("toggle_float_visible");
+    await waitFor(async () => (await hidden(float)) === false, 5000, "悬浮窗显示后动画没有恢复");
+
+    await invoke("open_panel");
+    const panel = await cdp.tryOpen("panel");
+    assert(panel, "找不到主面板窗口");
+    try {
+      await waitFor(async () => (await hidden(panel)) === false, 5000, "主面板显示着却带着'已隐藏'的记号");
+      await cdp.evaluate(panel, "window.__TAURI_INTERNALS__.invoke('hide_panel')");
+      await waitFor(async () => (await hidden(panel)) === true, 5000, "主面板收起后动画没有暂停");
+      assert((await running(panel)) === 0, "主面板收起后还有动画在跑");
+      await invoke("open_panel");
+      await waitFor(async () => (await hidden(panel)) === false, 5000, "主面板打开后动画没有恢复");
+    } finally {
+      panel.close();
+    }
+    done("悬浮窗和主面板都是：隐藏时打上记号，显示时去掉");
+  });
+
   // ─────────────── 数据 ───────────────
   console.log("数据与文件");
 
@@ -799,24 +850,88 @@ try {
     assert(!log.includes("password"), "日志里不应当出现密码");
   });
 
-  await check("昨日账单：同一天只弹一次", async (done) => {
+  await check("昨日账单 / 周报月报：第一次运行不补弹，并且记下这一期", async (done) => {
     const today = (await snapshot()).date;
-    const yesterday = shiftDays(today, -1);
-    const rows = await invoke("get_daily", { from: yesterday, to: yesterday });
     const panel = await cdp.tryOpen("panel");
     assert(panel, "找不到主面板窗口");
-    const shown = await cdp.evaluate(panel, "window.__TAURI_INTERNALS__.invoke('take_yesterday_brief')");
-    const again = await cdp.evaluate(panel, "window.__TAURI_INTERNALS__.invoke('take_yesterday_brief')");
+    const run = (cmd) =>
+      cdp.evaluate(panel, `window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)})`);
+    // 主面板第一次打开时已经取过一次：再取什么都没有
+    const briefs = await run("take_period_briefs");
+    const yesterdayRecord = await run("take_yesterday_brief");
     panel.close();
-    assert(again === null, "同一天不应当弹出第二次");
-    // 休息日没有账单；工作日要么已经弹过（主面板首次打开时），要么现在弹
-    if (rows[0]?.status === "full" || rows[0]?.status === "partial") {
-      assert(shown === null || shown.date === yesterday, "账单的日期不对");
-      done(`昨天（${yesterday}）的账单已展示`);
-    } else {
-      assert(shown === null, "休息日不应当有账单");
-      done("昨天是休息日，没有账单");
+    assert(briefs && briefs.week === false && briefs.month === false, "第一次运行不应当弹出周报 / 月报");
+    assert(yesterdayRecord === null, "第一次运行不应当弹出昨日账单");
+    // 记下了这一期，以后过完一个新的星期 / 月份才会弹
+    const s = await getSettings();
+    assert(s.system.lastWeekBrief === shiftDays(today, -((new Date(today + "T00:00:00").getDay() + 6) % 7) - 7), `上周一没记下，实际 ${s.system.lastWeekBrief}`);
+    const lastMonth = new Date(today.slice(0, 4), today.slice(5, 7) - 2, 1);
+    const lastMonthKey = `${lastMonth.getFullYear()}-${pad(lastMonth.getMonth() + 1)}`;
+    assert(s.system.lastMonthBrief === lastMonthKey, `上个月没记下，实际 ${s.system.lastMonthBrief}`);
+    assert(s.system.lastBriefDate === today, "没记下今天的账单已经处理过");
+    done("都不弹，这一期已记下");
+  });
+
+  await check("带薪摸鱼：过去的日子能算出时长和收入", async (done) => {
+    const today = (await snapshot()).date;
+    const rows = await invoke("get_daily", { from: shiftDays(today, -7), to: shiftDays(today, -1) });
+    let seconds = 0;
+    let earned = 0;
+    for (const row of rows) {
+      const fish = await invoke("paid_fish", { date: row.date });
+      assert(fish.seconds >= 0 && fish.income >= 0, `${row.date} 的数值为负`);
+      assert(fish.seconds === row.fishSeconds, `${row.date} 的摸鱼时长和日报对不上`);
+      // 休息日、请假日没有计薪时段，不会产生摸鱼收入
+      if (row.status === "rest" || row.status === "leave") {
+        assert(fish.income === 0, `${row.date} 不是工作日，却有摸鱼收入`);
+      }
+      seconds += fish.seconds;
+      earned += fish.income;
     }
+    done(`最近 7 天带薪摸鱼 ${Math.round(seconds / 60)} 分钟，折合 ${earned.toFixed(2)}`);
+  });
+
+  await check("界面语言：设置能保存，非法写法回落为跟随系统", async (done) => {
+    const changed = await patchSettings((s) => {
+      s.system.language = "en-US";
+    });
+    assert(changed.system.language === "en-US", "语言设置没有保存");
+    await waitFor(() => cdp.evaluate(float, "document.documentElement.lang === 'en'"), 5000, "悬浮窗切成英文");
+    // 提醒气泡的文字由后端翻译：把今天标成休息日，会弹一条"今天是休息日"，看看是不是英文
+    const today = (await snapshot()).date;
+    try {
+      await patchSettings((s) => {
+        s.reminder.restDay = true;
+        s.schedule.dayOverrides[today] = "rest";
+      });
+      const toast = await waitFor(async () => {
+        const session = await cdp.tryOpen("toast");
+        if (!session) return null;
+        const text = await cdp.evaluate(
+          session,
+          "document.querySelector('.toast')?.textContent.replace(/\\s+/g, ' ').trim() || ''",
+        );
+        session.close();
+        return text || null;
+      }, 8000, "休息日提醒气泡");
+      assert(/Day off/i.test(toast), `英文界面下气泡应当是英文，实际「${toast}」`);
+    } finally {
+      // 不管上面有没有失败都取消标记，免得影响后面的检查
+      await patchSettings((s) => {
+        delete s.schedule.dayOverrides[today];
+        s.reminder.restDay = false;
+      });
+    }
+    // 换语言时托盘菜单会整个重建一遍：不该失败
+    const log = await invoke("read_log_tail");
+    assert(!log.includes("重建托盘菜单失败"), "重建托盘菜单失败了");
+    await patchSettings((s) => {
+      s.system.language = "klingon";
+    });
+    const fixed = await getSettings();
+    assert(fixed.system.language === "system", `不认识的语言应当回落为 system，实际 ${fixed.system.language}`);
+    await waitFor(() => cdp.evaluate(float, "document.documentElement.lang === 'zh-CN'"), 5000, "悬浮窗切回中文");
+    done("英文和跟随系统都能切换，提醒气泡跟着换语言，托盘重建没有报错");
   });
 
   // ─────────────── 摸鱼统计 ───────────────

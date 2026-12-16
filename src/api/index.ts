@@ -21,6 +21,8 @@ import type {
   HideMode,
   ImportSummary,
   ManualMode,
+  PaidFish,
+  PeriodBriefs,
   ReleaseInfo,
   SalarySummary,
   Settings,
@@ -71,6 +73,11 @@ export const api = {
   getSettings: () => call<Settings>('get_settings'),
   saveSettings: (settings: Settings) => call<Settings>('save_settings', { settings }),
   resetSettings: () => call<Settings>('reset_settings'),
+  /** 界面实际用的语言（`zh-CN` / `en-US`，"跟随系统"已经由后端换算好） */
+  uiLanguage: () => call<string>('ui_language'),
+  /** 语言变了之后收到新的语言；不读配置的窗口（气泡、庆祝动画）靠它换语言 */
+  onUiLanguage: (handler: (lang: string) => void) =>
+    onEvent<string>('ui-language', handler),
   getSnapshot: () => call<Snapshot>('get_snapshot'),
   salarySummary: () => call<SalarySummary>('salary_summary'),
 
@@ -109,6 +116,17 @@ export const api = {
 
   // ─────────────── 窗口 ───────────────
 
+  /**
+   * 悬浮窗被显示 / 隐藏后收到。窗口的 hide() 不会改变页面的 visibilityState，
+   * 页面要靠这个事件才知道自己看不见了，可以把费电的东西（视频背景）停掉。
+   */
+  onFloatVisibility: (handler: (visible: boolean) => void) =>
+    onEvent<boolean>('float-visibility', handler),
+
+  /** 主面板被叫出来 / 收进托盘后收到：收起来时页面里的定时刷新可以停掉 */
+  onPanelVisibility: (handler: (visible: boolean) => void) =>
+    onEvent<boolean>('panel-visibility', handler),
+
   setForm: (form: Form) => call<void>('set_form', { form }),
   /** 悬浮窗量好自己的内容尺寸后上报，让窗口贴合内容 */
   resizeFloat: (width: number, height: number) =>
@@ -134,6 +152,9 @@ export const api = {
   openPanel: (page?: string) => call<void>('open_panel', { page }),
   /** 把主面板收进托盘（等同于点关闭按钮） */
   hidePanel: () => call<void>('hide_panel'),
+  /** 发起调用的窗口此刻显示着没有。页面自己看不出来（窗口 hide() 之后 visibilityState 不变），
+   *  所以启动时要问一次，之后靠 float-visibility / panel-visibility 事件跟着变 */
+  windowVisible: () => call<boolean>('window_visible'),
   setHideMode: (mode: HideMode) => call<void>('set_hide_mode', { mode }),
   toggleClickThrough: () => call<boolean>('toggle_click_through'),
   setManualMode: (mode: ManualMode) => call<void>('set_manual_mode', { mode }),
@@ -156,6 +177,10 @@ export const api = {
   getAppUsage: (date: string) => call<AppUsage[]>('get_app_usage', { date }),
   getAppUsageRange: (from: string, to: string) =>
     call<AppUsage[]>('get_app_usage_range', { from, to }),
+  /** 某一天带薪摸鱼了多久、换来多少钱（今天的数据以实时快照为准） */
+  paidFish: (date: string) => call<PaidFish>('paid_fish', { date }),
+  /** 取走待弹的周报 / 月报；同一期只会返回一次 */
+  takePeriodBriefs: () => call<PeriodBriefs>('take_period_briefs'),
   takeYesterdayBrief: () => call<DayRecord | null>('take_yesterday_brief'),
 
   // ─────────────── 文件与系统 ───────────────

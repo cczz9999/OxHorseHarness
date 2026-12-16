@@ -1,12 +1,13 @@
 //! 托盘：左键呼出主面板，右键菜单提供常用开关。
 
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent, TrayIconId};
 use tauri::{AppHandle, LogicalPosition, Manager, Wry};
 
+use crate::i18n::tr_err;
 use crate::settings::{Form, HideMode, ManualMode};
 use crate::state::{lock, read, state};
-use crate::{config, log_error, windows};
+use crate::{config, i18n::tr, log_error, windows};
 
 /// 托盘菜单里需要动态改状态的项
 #[derive(Clone)]
@@ -33,39 +34,41 @@ fn check(app: &AppHandle, id: &str, text: &str, on: bool) -> Result<CheckMenuIte
 }
 
 pub fn create(app: &AppHandle) -> Result<(), String> {
-    let float_visible = check(app, "float_visible", "显示悬浮窗", true)?;
-    let card = check(app, "form_card", "悬浮卡片", true)?;
-    let mini = check(app, "form_mini", "迷你条", false)?;
-    let flex = check(app, "form_flex", "Flex 全屏", false)?;
-    let hide_none = check(app, "hide_none", "不隐藏", true)?;
+    let float_visible = check(app, "float_visible", &tr("tray.showFloat"), true)?;
+    let card = check(app, "form_card", &tr("tray.floatCard"), true)?;
+    let mini = check(app, "form_mini", &tr("tray.floatMini"), false)?;
+    let flex = check(app, "form_flex", &tr("tray.flex"), false)?;
+    let hide_none = check(app, "hide_none", &tr("tray.hideNone"), true)?;
     let hide_mask = check(app, "hide_mask", "****", false)?;
-    let hide_emoji = check(app, "hide_emoji", "Emoji 表情", false)?;
-    let hide_blur = check(app, "hide_blur", "高斯模糊", false)?;
-    let click_through = check(app, "click_through", "鼠标穿透", false)?;
-    let topmost = check(app, "topmost", "窗口置顶", true)?;
-    let monitor = check(app, "monitor", "摸鱼统计", false)?;
-    let pet = check(app, "pet", "桌宠", false)?;
-    let manual_auto = check(app, "manual_auto", "自动判断", true)?;
-    let manual_work = check(app, "manual_work", "强制记为搬砖", false)?;
-    let manual_fish = check(app, "manual_fish", "强制记为摸鱼", false)?;
+    let hide_emoji = check(app, "hide_emoji", &tr("tray.hideEmoji"), false)?;
+    let hide_blur = check(app, "hide_blur", &tr("tray.hideBlur"), false)?;
+    let click_through = check(app, "click_through", &tr("tray.clickThrough"), false)?;
+    let topmost = check(app, "topmost", &tr("tray.alwaysOnTop"), true)?;
+    let monitor = check(app, "monitor", &tr("tray.monitor"), false)?;
+    let pet = check(app, "pet", &tr("tray.pet"), false)?;
+    let manual_auto = check(app, "manual_auto", &tr("tray.manualAuto"), true)?;
+    let manual_work = check(app, "manual_work", &tr("tray.manualWork"), false)?;
+    let manual_fish = check(app, "manual_fish", &tr("tray.manualFish"), false)?;
 
-    let panel =
-        MenuItem::with_id(app, "panel", "主面板", true, None::<&str>).map_err(|e| e.to_string())?;
-    let settings = MenuItem::with_id(app, "settings", "设置…", true, None::<&str>)
+    let panel = MenuItem::with_id(app, "panel", tr("tray.panel"), true, None::<&str>)
         .map_err(|e| e.to_string())?;
-    let quit = MenuItem::with_id(app, "quit", "退出牛马搭子", true, None::<&str>)
+    let settings = MenuItem::with_id(app, "settings", tr("tray.settings"), true, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    let quit = MenuItem::with_id(app, "quit", tr("tray.quit"), true, None::<&str>)
         .map_err(|e| e.to_string())?;
 
-    let form_menu = Submenu::with_id(app, "form", "形态", true).map_err(|e| e.to_string())?;
+    let form_menu =
+        Submenu::with_id(app, "form", tr("tray.form"), true).map_err(|e| e.to_string())?;
     for item in [&card, &mini, &flex] {
         form_menu.append(item).map_err(|e| e.to_string())?;
     }
-    let hide_menu = Submenu::with_id(app, "hide", "防窥", true).map_err(|e| e.to_string())?;
+    let hide_menu =
+        Submenu::with_id(app, "hide", tr("tray.privacy"), true).map_err(|e| e.to_string())?;
     for item in [&hide_none, &hide_mask, &hide_emoji, &hide_blur] {
         hide_menu.append(item).map_err(|e| e.to_string())?;
     }
     let manual_menu =
-        Submenu::with_id(app, "manual", "搬砖 / 摸鱼", true).map_err(|e| e.to_string())?;
+        Submenu::with_id(app, "manual", tr("tray.manual"), true).map_err(|e| e.to_string())?;
     for item in [&manual_auto, &manual_work, &manual_fish] {
         manual_menu.append(item).map_err(|e| e.to_string())?;
     }
@@ -97,7 +100,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
     let icon = app
         .default_window_icon()
         .cloned()
-        .ok_or_else(|| "缺少应用图标".to_string())?;
+        .ok_or_else(|| tr("error.noIcon"))?;
     let tray = TrayIconBuilder::with_id("main")
         .icon(icon)
         .tooltip("牛马搭子 OxHorseHarness")
@@ -116,7 +119,7 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
             }
         })
         .build(app)
-        .map_err(|e| format!("创建托盘图标失败: {e}"))?;
+        .map_err(|e| tr_err("error.trayCreate", e))?;
     // Windows 上需要显式设一次可见，否则开机自启时偶尔不显示
     let _ = tray.set_visible(true);
 
@@ -139,6 +142,13 @@ pub fn create(app: &AppHandle) -> Result<(), String> {
     });
     sync(app);
     Ok(())
+}
+
+/// 换了界面语言：菜单上的文字是创建时定下的，把托盘整个重建一遍
+pub fn rebuild(app: &AppHandle) -> Result<(), String> {
+    *lock(&state(app).tray) = None;
+    let _ = app.remove_tray_by_id(&TrayIconId::new("main"));
+    create(app)
 }
 
 /// 让菜单的勾选状态与当前配置保持一致
@@ -182,17 +192,23 @@ pub fn open_pet_menu(app: &AppHandle, x: f64, y: f64) -> Result<(), String> {
         return Ok(());
     };
     let enabled = read(&state(app).cfg).settings.display.pet_enabled;
-    let visibility = check(app, "pet", "显示桌宠", enabled)?;
+    let visibility = check(app, "pet", &tr("tray.showPet"), enabled)?;
     let reset = MenuItem::with_id(
         app,
         "pet_reset_position",
-        "重置桌宠位置",
+        tr("tray.petReset"),
         true,
         None::<&str>,
     )
     .map_err(|e| e.to_string())?;
-    let settings = MenuItem::with_id(app, "pet_settings", "桌宠设置…", true, None::<&str>)
-        .map_err(|e| e.to_string())?;
+    let settings = MenuItem::with_id(
+        app,
+        "pet_settings",
+        tr("tray.petSettings"),
+        true,
+        None::<&str>,
+    )
+    .map_err(|e| e.to_string())?;
     let menu =
         Menu::with_items(app, &[&visibility, &reset, &settings]).map_err(|e| e.to_string())?;
     window
@@ -244,6 +260,6 @@ pub fn on_menu(app: &AppHandle, id: &str) {
     };
     if let Err(e) = result {
         log_error!("tray", "处理托盘菜单失败: {e}");
-        windows::toast(app, "操作失败", e);
+        windows::toast(app, tr("tray.actionFailed"), e);
     }
 }

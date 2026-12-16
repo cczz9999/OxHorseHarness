@@ -2,6 +2,8 @@
 // 体积不小，所以只在真正需要显示时才按需加载。
 import { ref, watch, type Ref } from 'vue'
 
+import { currentLocale } from '../i18n'
+
 let loader: Promise<typeof import('lunar-typescript') | null> | null = null
 const cache = new Map<string, string>()
 
@@ -33,7 +35,8 @@ export function useLunar(date: Ref<string>): Ref<string> {
   watch(
     date,
     async (value) => {
-      if (!value) {
+      // 农历只有中文的写法：换成别的语言就不显示了
+      if (!value || currentLocale() !== 'zh-CN') {
         text.value = ''
         return
       }

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
+use crate::i18n::{tr, tr_err};
 use crate::net::{self, ReleaseAsset, ReleaseInfo};
 use crate::state::{read, state};
 
@@ -84,9 +85,9 @@ fn expected_digest(release: &ReleaseInfo, asset: &ReleaseAsset) -> Result<String
         .assets
         .iter()
         .find(|item| item.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
-        .ok_or_else(|| "这个版本没有提供安装包校验值".to_string())?;
+        .ok_or_else(|| tr("error.noDigest"))?;
     let text = net::fetch_text(&sums.url)?;
-    parse_sums(&text, &asset.name).ok_or_else(|| "校验文件里找不到对应的安装包".to_string())
+    parse_sums(&text, &asset.name).ok_or_else(|| tr("error.sumsMissing"))
 }
 
 fn safe_file_name(name: &str) -> String {
@@ -98,7 +99,7 @@ fn safe_file_name(name: &str) -> String {
 /// 检查、下载、校验并启动安装，返回是否即将重启。
 pub fn install(app: &AppHandle) -> Result<bool, String> {
     if INSTALLING.swap(true, Ordering::SeqCst) {
-        return Err("正在更新，请稍候".into());
+        return Err(tr("error.updateBusy"));
     }
     let result = install_inner(app);
     if !matches!(result, Ok(true)) {
@@ -114,7 +115,7 @@ fn install_inner(app: &AppHandle) -> Result<bool, String> {
         (repo, st.portable)
     };
     if repo.is_empty() {
-        return Err("还没有配置发布仓库".into());
+        return Err(tr("error.noUpdateRepo"));
     }
 
     emit(app, "checking", 0.0, "");
@@ -124,12 +125,11 @@ fn install_inner(app: &AppHandle) -> Result<bool, String> {
         return Ok(false);
     }
 
-    let asset = pick_asset(&release, portable)
-        .ok_or_else(|| "这次发布里没有适合当前安装方式的安装包".to_string())?;
+    let asset = pick_asset(&release, portable).ok_or_else(|| tr("error.assetMissing"))?;
     let expected = expected_digest(&release, asset)?;
 
     let dir = std::env::temp_dir().join(DOWNLOAD_DIR);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建下载目录失败: {e}"))?;
+    std::fs::create_dir_all(&dir).map_err(|e| tr_err("error.downloadDir", e))?;
     let package = dir.join(safe_file_name(&asset.name));
 
     emit(app, "downloading", 0.0, &release.tag);
@@ -151,11 +151,11 @@ fn install_inner(app: &AppHandle) -> Result<bool, String> {
 
     if package.metadata().map(|m| m.len()).unwrap_or(0) < MIN_PACKAGE_BYTES {
         let _ = std::fs::remove_file(&package);
-        return Err("下载的安装包不完整".into());
+        return Err(tr("error.incomplete"));
     }
     if hash != expected {
         let _ = std::fs::remove_file(&package);
-        return Err("安装包校验失败，已删除下载文件".into());
+        return Err(tr("error.digestMismatch"));
     }
 
     emit(app, "verifying", 100.0, &release.tag);
@@ -172,7 +172,7 @@ fn install_inner(app: &AppHandle) -> Result<bool, String> {
         Command::new(&package)
             .args(["/S", "/R", "/UPDATE"])
             .spawn()
-            .map_err(|e| format!("启动安装程序失败: {e}"))?;
+            .map_err(|e| tr_err("error.installerLaunch", e))?;
     }
 
     // 给安装器/新进程一点时间接手，然后正常退出（退出时会落盘数据库）
@@ -190,7 +190,7 @@ fn extract_portable(package: &Path, target: &Path) -> Result<PathBuf, String> {
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    std::fs::create_dir_all(target).map_err(|e| format!("创建解压目录失败: {e}"))?;
+    std::fs::create_dir_all(target).map_err(|e| tr_err("error.extractDir", e))?;
     let tar = std::env::var("SystemRoot")
         .map(|root| PathBuf::from(root).join("System32").join("tar.exe"))
         .unwrap_or_else(|_| PathBuf::from("tar"));
@@ -201,11 +201,11 @@ fn extract_portable(package: &Path, target: &Path) -> Result<PathBuf, String> {
         .arg(target)
         .creation_flags(CREATE_NO_WINDOW)
         .status()
-        .map_err(|e| format!("调用系统解压工具失败: {e}"))?;
+        .map_err(|e| tr_err("error.unzip", e))?;
     if !status.success() {
-        return Err("解压便携版安装包失败".into());
+        return Err(tr("error.unzipFailed"));
     }
-    find_program(target).ok_or_else(|| "安装包里没有找到程序".to_string())
+    find_program(target).ok_or_else(|| tr("error.exeMissing"))
 }
 
 fn find_program(dir: &Path) -> Option<PathBuf> {
@@ -231,14 +231,14 @@ fn find_program(dir: &Path) -> Option<PathBuf> {
 
 /// 便携版原子替换：旧 exe 改名 → 写入新 exe → 带参数启动新进程
 fn relaunch_from(new_exe: &Path) -> Result<(), String> {
-    let current = std::env::current_exe().map_err(|e| format!("找不到当前程序: {e}"))?;
+    let current = std::env::current_exe().map_err(|e| tr_err("error.currentExe", e))?;
     let old = current.with_extension("exe.old");
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(&current, &old).map_err(|e| format!("备份旧版本失败: {e}"))?;
+    std::fs::rename(&current, &old).map_err(|e| tr_err("error.backupOld", e))?;
 
     if let Err(e) = std::fs::copy(new_exe, &current) {
         let _ = std::fs::rename(&old, &current);
-        return Err(format!("写入新版本失败: {e}"));
+        return Err(tr_err("error.writeNew", e));
     }
 
     let pid = std::process::id().to_string();
@@ -255,7 +255,7 @@ fn relaunch_from(new_exe: &Path) -> Result<(), String> {
     if let Err(e) = spawned {
         let _ = std::fs::remove_file(&current);
         let _ = std::fs::rename(&old, &current);
-        return Err(format!("启动新版本失败: {e}"));
+        return Err(tr_err("error.relaunch", e));
     }
     Ok(())
 }

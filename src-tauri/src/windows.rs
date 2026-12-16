@@ -14,7 +14,11 @@ use tauri::{
 use crate::platform::Area;
 use crate::settings::Form;
 use crate::state::{lock, read, state, App};
-use crate::{config, log_error, log_info, log_warn, platform, tray};
+use crate::{
+    config,
+    i18n::{tr, tr_err, trf},
+    log_error, log_info, log_warn, platform, tray,
+};
 
 pub const FLOAT: &str = "float";
 pub const PANEL: &str = "panel";
@@ -84,7 +88,7 @@ pub fn create_main_windows(app: &AppHandle) -> Result<(), String> {
         .visible(false)
         .focused(false)
         .build()
-        .map_err(|e| format!("创建悬浮窗失败: {e}"))?;
+        .map_err(|e| tr_err("error.floatCreate", e))?;
 
     WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App("index.html".into()))
         .title("牛马搭子 OxHorseHarness")
@@ -93,7 +97,7 @@ pub fn create_main_windows(app: &AppHandle) -> Result<(), String> {
         .center()
         .visible(false)
         .build()
-        .map_err(|e| format!("创建主面板失败: {e}"))?;
+        .map_err(|e| tr_err("error.panelCreate", e))?;
 
     Ok(())
 }
@@ -101,11 +105,11 @@ pub fn create_main_windows(app: &AppHandle) -> Result<(), String> {
 /// 启动时调用：恢复位置、应用隐私属性、显示
 pub fn setup_float(app: &AppHandle) -> Result<(), String> {
     let Some(w) = app.get_webview_window(FLOAT) else {
-        return Err("找不到悬浮窗".into());
+        return Err(tr("error.noFloat"));
     };
     // 悬浮窗从不抢焦点：点击、拖动都不会把键盘焦点从当前应用夺走
     w.set_focusable(false)
-        .map_err(|e| format!("设置悬浮窗焦点属性失败: {e}"))?;
+        .map_err(|e| tr_err("error.focusable", e))?;
     restore_float_position(app, &w)?;
     apply_window_props(app)?;
     w.show().map_err(|e| e.to_string())?;
@@ -222,8 +226,20 @@ pub fn set_float_visible(app: &AppHandle, visible: bool) -> Result<(), String> {
         set_flex_visible(app, false)?;
     }
     lock(&st.inner).float_visible = visible;
+    // 告诉悬浮窗页面：窗口的 hide() 不会改变页面的 visibilityState，
+    // 不通知的话它不知道自己已经看不见了，还在逐帧画背景
+    if let Some(w) = app.get_webview_window(FLOAT) {
+        let _ = w.emit("float-visibility", visible);
+    }
     tray::sync(app);
     Ok(())
+}
+
+/// 告诉主面板页面它现在是显示着还是收起来了：收起来时页面里的定时刷新可以停掉
+fn emit_panel_visibility(app: &AppHandle, visible: bool) {
+    if let Some(w) = app.get_webview_window(PANEL) {
+        let _ = w.emit("panel-visibility", visible);
+    }
 }
 
 /// "显示/隐藏所有窗口"
@@ -345,7 +361,7 @@ fn ensure_panel_position(app: &AppHandle, w: &WebviewWindow) {
 
 pub fn open_panel(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
     let Some(w) = app.get_webview_window(PANEL) else {
-        return Err("找不到主面板窗口".into());
+        return Err(tr("error.noPanel"));
     };
     ensure_panel_position(app, &w);
     if !w.is_visible().unwrap_or(false) {
@@ -356,18 +372,20 @@ pub fn open_panel(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
     if let Some(p) = page {
         w.emit("navigate", p).map_err(|e| e.to_string())?;
     }
+    emit_panel_visibility(app, true);
     Ok(())
 }
 
 /// 托盘左键：面板在最前就收起，否则叫到前面
 pub fn toggle_panel(app: &AppHandle) -> Result<(), String> {
     let Some(w) = app.get_webview_window(PANEL) else {
-        return Err("找不到主面板窗口".into());
+        return Err(tr("error.noPanel"));
     };
     let active = w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false);
     if active {
         w.hide().map_err(|e| e.to_string())?;
         on_panel_hidden(app, &w);
+        emit_panel_visibility(app, false);
         Ok(())
     } else {
         open_panel(app, None)
@@ -378,6 +396,7 @@ pub fn toggle_panel(app: &AppHandle) -> Result<(), String> {
 pub fn on_panel_close_requested(app: &AppHandle, w: &WebviewWindow) {
     on_panel_hidden(app, w);
     let _ = w.hide();
+    emit_panel_visibility(app, false);
 }
 
 fn on_panel_hidden(app: &AppHandle, w: &WebviewWindow) {
@@ -425,7 +444,12 @@ fn borderless_cover(
         .inner_size(full.w as f64 / scale, full.h as f64 / scale)
         .visible(true)
         .build()
-        .map_err(|e| format!("创建窗口 {label} 失败: {e}"))
+        .map_err(|e| {
+            trf(
+                "error.windowCreate",
+                &[("label", label), ("error", &e.to_string())],
+            )
+        })
 }
 
 pub fn is_flex_open(app: &AppHandle) -> bool {
@@ -446,7 +470,7 @@ pub fn set_flex_visible(app: &AppHandle, visible: bool) -> Result<(), String> {
         return Ok(());
     }
     let Some(monitor) = float_monitor(app) else {
-        return Err("取不到显示器信息".into());
+        return Err(tr("error.noMonitor"));
     };
     create_in_background(app, move |app| {
         borderless_cover(app, FLEX, monitor)?;
@@ -486,7 +510,7 @@ fn create_pet_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .visible(false)
         .focused(false)
         .build()
-        .map_err(|e| format!("创建桌宠窗口失败: {e}"))?;
+        .map_err(|e| tr_err("error.petCreate", e))?;
     // 桌宠从不抢焦点：点它不会把键盘焦点从当前应用夺走
     let _ = win.set_focusable(false);
     Ok(win)
@@ -698,7 +722,7 @@ fn create_menu_window(app: &AppHandle, x: f64, y: f64) -> Result<(), String> {
         .focused(true)
         .visible(true)
         .build()
-        .map_err(|e| format!("创建菜单窗口失败: {e}"))?;
+        .map_err(|e| tr_err("error.menuCreate", e))?;
     keep_on_screen(&win);
     Ok(())
 }
@@ -736,8 +760,8 @@ pub fn toast_update(app: &AppHandle, version: &str) {
     push_toast(
         app,
         "update",
-        format!("发现新版本 {version}"),
-        "下载安装完成后会自动重启".into(),
+        trf("update.found.title", &[("version", version)]),
+        tr("update.found.body"),
     );
 }
 
@@ -778,7 +802,7 @@ fn create_toast_window(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let Some((_, work, scale)) = platform::primary_monitor() else {
-        return Err("取不到显示器信息".into());
+        return Err(tr("error.noMonitor"));
     };
     let (w, h) = (340.0, 92.0);
     let win = WebviewWindowBuilder::new(app, TOAST, WebviewUrl::App("index.html".into()))
@@ -797,7 +821,7 @@ fn create_toast_window(app: &AppHandle) -> Result<(), String> {
         .inner_size(w, h)
         .visible(true)
         .build()
-        .map_err(|e| format!("创建气泡窗口失败: {e}"))?;
+        .map_err(|e| tr_err("error.toastCreate", e))?;
     let _ = win.set_focusable(false);
     Ok(())
 }
@@ -876,7 +900,7 @@ fn create_celebrate_window(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let Some(monitor) = float_monitor(app) else {
-        return Err("找不到显示金币雨的屏幕".into());
+        return Err(tr("error.noScreen"));
     };
     let win = borderless_cover(app, CELEBRATE, monitor)?;
     // 全屏动画不挡操作：点击穿透、不抢焦点

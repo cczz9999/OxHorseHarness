@@ -1,5 +1,6 @@
 // 统计与日历的纯计算：周/月汇总、热力图分类、月历网格、CSV 导出。
-import type { DayRecord } from '../api/types'
+import type { AppUsage, DayRecord } from '../api/types'
+import { noun, t } from '../i18n'
 import { addDays, isoWeekday, parseDate, toDateText } from './format'
 
 export interface RangeSummary {
@@ -46,6 +47,43 @@ export function monthRange(year: number, month: number): { from: string; to: str
   const pad = (n: number) => String(n).padStart(2, '0')
   const last = new Date(year, month, 0).getDate()
   return { from: `${year}-${pad(month)}-01`, to: `${year}-${pad(month)}-${pad(last)}` }
+}
+
+/** 上一个完整的星期：上周一到上周日 */
+export function previousWeekRange(today: string): { from: string; to: string } {
+  const date = parseDate(today)
+  const monday = addDays(date, 1 - isoWeekday(date))
+  return { from: toDateText(addDays(monday, -7)), to: toDateText(addDays(monday, -1)) }
+}
+
+/** 上一个完整的自然月 */
+export function previousMonthRange(today: string): { from: string; to: string } {
+  const date = parseDate(today)
+  // getMonth() 从 0 数：0 是一月，上个月要落到前一年的十二月
+  return date.getMonth() === 0
+    ? monthRange(date.getFullYear() - 1, 12)
+    : monthRange(date.getFullYear(), date.getMonth())
+}
+
+/**
+ * 战报用来做对比的上一期。
+ * 周报整体往前挪一个星期（"本周到周三"对比的是"上周一到周三"，才公平）；
+ * 整个自然月的月报对比上一个自然月；其余的对比紧挨在前面、天数相同的一段。
+ */
+export function rangeBefore(
+  range: { from: string; to: string },
+  kind: 'week' | 'month',
+): { from: string; to: string } {
+  const from = parseDate(range.from)
+  const to = parseDate(range.to)
+  if (kind === 'week') {
+    return { from: toDateText(addDays(from, -7)), to: toDateText(addDays(to, -7)) }
+  }
+  if (from.getDate() === 1 && toDateText(addDays(to, 1)).endsWith('-01')) {
+    return previousMonthRange(range.from)
+  }
+  const length = Math.round((to.getTime() - from.getTime()) / 86400000) + 1
+  return { from: toDateText(addDays(from, -length)), to: toDateText(addDays(from, -1)) }
 }
 
 export interface CalendarCell {
@@ -95,16 +133,16 @@ function toCsv(header: string[], rows: (string | number)[][]): string {
   return String.fromCharCode(0xfeff) + lines.join('\r\n')
 }
 
-/** 历史收入导出：附带工时，可用来核对考勤 */
+/** 历史收入导出：附带工时，可用来核对考勤。表头和状态跟界面语言走 */
 export function dailyToCsv(records: DayRecord[]): string {
   const statusText: Record<string, string> = {
-    full: '满勤',
-    partial: '未满',
-    rest: '休息',
-    leave: '请假',
+    full: t('stats.status.full'),
+    partial: t('stats.status.partial'),
+    rest: t('stats.status.rest'),
+    leave: t('stats.status.leave'),
   }
   return toCsv(
-    ['日期', '收入', '计薪小时', '加班小时', '状态', '摸鱼分钟', '搬砖分钟', '中性分钟'],
+    t('csv.dailyColumns').split(','),
     records.map((r) => [
       r.date,
       r.earned.toFixed(2),
@@ -121,9 +159,13 @@ export function dailyToCsv(records: DayRecord[]): string {
 export function usageToCsv(
   rows: { process: string; seconds: number; otSeconds: number; category: string }[],
 ): string {
-  const categoryText: Record<string, string> = { work: '搬砖', fish: '摸鱼', neutral: '中性' }
+  const categoryText: Record<string, string> = {
+    work: t('monitor.cat.work'),
+    fish: t('monitor.cat.fish'),
+    neutral: t('monitor.cat.neutral'),
+  }
   return toCsv(
-    ['应用', '分类', '正常计薪分钟', '加班分钟'],
+    t('csv.usageColumns').split(','),
     rows.map((r) => [
       r.process,
       categoryText[r.category] ?? r.category,
@@ -166,4 +208,58 @@ function hash(text: string): number {
   let value = 0
   for (const ch of text) value = (value * 31 + (ch.codePointAt(0) ?? 0)) >>> 0
   return value
+}
+
+// ─────────────── 带薪摸鱼 ───────────────
+
+/** 摸鱼类应用在正常计薪时段里一共用了多久（秒）。加班时段的秒数不算：那时所有人都在加班 */
+export function fishSeconds(usage: AppUsage[]): number {
+  return usage
+    .filter((item) => item.category === 'fish')
+    .reduce((sum, item) => sum + item.seconds, 0)
+}
+
+export interface Equivalence {
+  name: string
+  unit: string
+  count: number
+}
+
+/**
+ * 已经算好数量的清单里挑一件：换得起的里面数量最多的那件，都换不起就在全部里面挑数量最多的。
+ * 悬浮卡片的"相当于 N 杯奶茶"和带薪摸鱼的"够买 N 杯奶茶"是同一个挑法。
+ */
+export function pickEquivalence(counted: Equivalence[]): Equivalence | null {
+  if (!counted.length) return null
+  const affordable = counted.filter((item) => item.count >= 1)
+  const list = affordable.length ? affordable : counted
+  return [...list].sort((a, b) => b.count - a.count || b.name.localeCompare(a.name))[0]
+}
+
+/** 一笔钱最够换哪一样东西 */
+export function bestEquivalence(
+  amount: number,
+  items: { name: string; unit: string; price: number }[],
+): Equivalence | null {
+  return pickEquivalence(
+    items
+      .filter((item) => item.price > 0)
+      .map((item) => ({ name: item.name, unit: item.unit, count: amount / item.price })),
+  )
+}
+
+/** 等价数量留一位小数；上了两位数就取整 */
+export function roundCount(count: number): number {
+  return count >= 10 ? Math.round(count) : Math.round(count * 10) / 10
+}
+
+/**
+ * 填进"相当于 {count} {unit}{name}"的三样。
+ * `count` 是要显示出来的数量：英文里正好是 1 时，物品的名字跟着改成单数。
+ */
+export function equivalenceParams(
+  best: Equivalence,
+  count = roundCount(best.count),
+): { count: number; unit: string; name: string } {
+  return { count, unit: best.unit, name: noun(best.name, count) }
 }

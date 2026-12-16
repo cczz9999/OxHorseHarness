@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 主面板：左侧导航（设置 / 统计 / 日历 / 心愿单 / 摸鱼统计）+ 右侧内容。
 // 面板"关闭"只是收进托盘，应用继续驻留。
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toRef } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 
 import { api, isTauri } from '../api'
@@ -10,12 +10,15 @@ import AppIcon from '../components/ui/AppIcon.vue'
 import FeedbackHost from '../components/FeedbackHost.vue'
 import MoneyText from '../components/MoneyText.vue'
 import StatePill from '../components/StatePill.vue'
+import { usePauseWhenHidden } from '../composables/usePauseWhenHidden'
 import { useTheme } from '../composables/useTheme'
 import { t } from '../i18n'
 import { formatDateShort, pad2, weekdayName } from '../lib/format'
 import { useLiveStore } from '../stores/live'
 import { usePanelStore, type Page } from '../stores/panel'
 import { useSettingsStore } from '../stores/settings'
+import { previousMonthRange, previousWeekRange } from '../lib/stats'
+import PeriodBrief from './PeriodBrief.vue'
 import YesterdayBrief from './YesterdayBrief.vue'
 import CalendarPage from './pages/CalendarPage.vue'
 import MonitorPage from './pages/MonitorPage.vue'
@@ -27,6 +30,8 @@ const panel = usePanelStore()
 const settings = useSettingsStore()
 const live = useLiveStore()
 useTheme()
+// 收进托盘后页面还在跑：看不见的动画（呼吸的小圆点）不该继续一帧一帧地画
+usePauseWhenHidden(toRef(panel, 'visible'))
 
 const PAGES: { key: Page; icon: string }[] = [
   { key: 'settings', icon: 'settings' },
@@ -38,9 +43,22 @@ const PAGES: { key: Page; icon: string }[] = [
 
 const isPage = (value: string): value is Page => PAGES.some((item) => item.key === value)
 
-const brief = ref<DayRecord | null>(null)
+/** 面板打开时可能要弹的东西。一次只弹一个，挑最重要的：月报 > 周报 > 昨日账单 */
+type BriefKind = 'yesterday' | 'week' | 'month'
+
+const brief = ref<BriefKind | null>(null)
+const yesterday = ref<DayRecord | null>(null)
+
+/** 自动弹出的周报 / 月报看的是刚过完的那一期 */
+function rangeOf(kind: BriefKind): { from: string; to: string } {
+  const date = snap.value?.date
+  if (!date) return { from: '', to: '' }
+  return kind === 'week' ? previousWeekRange(date) : previousMonthRange(date)
+}
+
 let stopNav: (() => void) | null = null
 let stopFocus: (() => void) | null = null
+let stopVisibility: (() => void) | null = null
 
 const snap = computed(() => live.snap)
 const state = computed(() => snap.value?.state ?? 'rest')
@@ -60,14 +78,26 @@ const dateText = computed(() => {
 })
 
 /**
- * 零点后第一次打开主面板时弹"昨日账单"。
+ * 零点后第一次打开主面板时弹"昨日账单"；一个星期、一个月份过完后的第一次，弹周报 / 月报。
+ * 几样同时轮到时只弹最重要的那个，没轮到的在统计页随时能看。
  * 主面板从托盘里被叫出来、或者被切回前台时会获得焦点，所以用焦点事件来触发；
  * 页面自己的 visibilitychange 在桌面壳里并不可靠（窗口隐藏时它不一定变化）。
  */
 async function checkBrief(): Promise<void> {
   if (document.hidden) return
   try {
-    brief.value = await api.takeYesterdayBrief()
+    const [record, periods] = await Promise.all([api.takeYesterdayBrief(), api.takePeriodBriefs()])
+    const next: BriefKind | null = periods.month
+      ? 'month'
+      : periods.week
+        ? 'week'
+        : record
+          ? 'yesterday'
+          : null
+    // 没有新东西就不动：这时可能正有一个弹窗开着
+    if (!next) return
+    if (record) yesterday.value = record
+    brief.value = next
   } catch {
     // 拿不到就不弹，不影响使用
   }
@@ -89,7 +119,13 @@ onMounted(async () => {
     stopFocus = await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
       if (focused) void checkBrief()
     })
+    // 面板收进托盘后窗口还在、页面还在跑；页面里的定时刷新靠这个知道该停了
+    stopVisibility = await api.onPanelVisibility((visible) => {
+      panel.visible = visible
+    })
   }
+  // 面板多半是收在托盘里启动的：问一次它现在显示着没有，之后靠上面的事件跟着变
+  panel.visible = await api.windowVisible()
   await checkBrief()
 })
 
@@ -97,6 +133,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibility)
   stopNav?.()
   stopFocus?.()
+  stopVisibility?.()
   live.stop()
 })
 </script>
@@ -150,7 +187,14 @@ onBeforeUnmount(() => {
     </main>
 
     <FeedbackHost />
-    <YesterdayBrief :record="brief" @close="brief = null" />
+    <YesterdayBrief v-if="brief === 'yesterday'" :record="yesterday" @close="brief = null" />
+    <PeriodBrief
+      v-else-if="brief === 'week' || brief === 'month'"
+      :key="brief"
+      :kind="brief"
+      v-bind="rangeOf(brief)"
+      @close="brief = null"
+    />
   </div>
 </template>
 

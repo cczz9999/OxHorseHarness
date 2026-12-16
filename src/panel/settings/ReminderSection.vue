@@ -2,7 +2,7 @@
 // 提醒中心：每一条都可以单独开关，另有一段免打扰时段
 import { computed } from 'vue'
 
-import type { Reminder } from '../../api/types'
+import type { HealthReminder, Reminder } from '../../api/types'
 import AppField from '../../components/ui/AppField.vue'
 import AppNumber from '../../components/ui/AppNumber.vue'
 import AppTimeInput from '../../components/ui/AppTimeInput.vue'
@@ -23,6 +23,17 @@ function setReminder<K extends keyof Reminder>(key: K, value: Reminder[K]): void
 function setCelebrate(key: 'offWork' | 'payday' | 'milestone', value: boolean): void {
   void settings.save((draft) => {
     draft.reminder.celebrate[key] = value
+  })
+}
+
+// ─────────────── 健康提醒 ───────────────
+type HealthKey = 'sit' | 'eye' | 'water'
+
+const HEALTH: { key: HealthKey }[] = [{ key: 'sit' }, { key: 'eye' }, { key: 'water' }]
+
+function setHealth<K extends keyof HealthReminder>(key: HealthKey, field: K, value: HealthReminder[K]): void {
+  void settings.save((draft) => {
+    draft.reminder.health[key][field] = value
   })
 }
 </script>
@@ -48,7 +59,7 @@ function setCelebrate(key: 'offWork' | 'payday' | 'milestone', value: boolean): 
           :step="1"
           width="5.5rem"
           :disabled="!s.reminder.beforeOff"
-          suffix="min"
+          :suffix="t('common.minutesShort')"
           @update:model-value="setReminder('beforeOffMinutes', Math.round($event))"
         />
         <AppToggle
@@ -61,6 +72,32 @@ function setCelebrate(key: 'offWork' | 'payday' | 'milestone', value: boolean): 
       </AppField>
       <AppField :label="t('reminder.restDay')" :hint="t('reminder.restDayHint')">
         <AppToggle :model-value="s.reminder.restDay" @update:model-value="setReminder('restDay', $event)" />
+      </AppField>
+    </div>
+
+    <div class="card">
+      <h3 class="card__title">{{ t('reminder.healthTitle') }}</h3>
+      <p class="card__desc">{{ t('reminder.healthHint') }}</p>
+      <AppField
+        v-for="item in HEALTH"
+        :key="item.key"
+        :label="t(`reminder.health.${item.key}`)"
+        :hint="t(`reminder.health.${item.key}Hint`)"
+      >
+        <AppNumber
+          :model-value="s.reminder.health[item.key].minutes"
+          :min="1"
+          :max="180"
+          :step="5"
+          width="5.5rem"
+          :disabled="!s.reminder.health[item.key].enabled"
+          :suffix="t('common.minutesShort')"
+          @update:model-value="setHealth(item.key, 'minutes', Math.round($event))"
+        />
+        <AppToggle
+          :model-value="s.reminder.health[item.key].enabled"
+          @update:model-value="setHealth(item.key, 'enabled', $event)"
+        />
       </AppField>
     </div>
 

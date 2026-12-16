@@ -11,6 +11,7 @@
 
 **English:** A lightweight, privacy-first real-time salary widget for Windows. Built with Tauri 2 + Vue 3.
 Everything stays on your machine — no account, no telemetry, no network by default.
+The UI speaks English and Simplified Chinese (Settings → System → Language).
 
 | | |
 |---|---|
@@ -55,6 +56,8 @@ Everything stays on your machine — no account, no telemetry, no network by def
 - 三层独立透明度（背景 / 信息卡 / 整体）、鼠标穿透、多显示器与缩放自适应
 - 数字逐位平滑滚动，进位闪绿，金额回退变红；加班时整张卡片转红
 - 显示内容逐项开关：日期、时间、农历、速率、倒计时、工时进度、本月 / 本期累计、发薪日、语录、等价换算、心愿单、桌面小猫
+- **省电**：主面板收进托盘、悬浮窗被隐藏后，页面里的动画和定时刷新都会停；视频背景只在用得上的时候播放——
+  悬浮窗被隐藏、或者休息日 / 请假 / 下班后金额不再变化时自动停住（可以在设置里关掉）
 
 ![Flex 全屏](docs/screenshots/flex.jpg)
 
@@ -63,12 +66,15 @@ Everything stays on your machine — no account, no telemetry, no network by def
 - 发薪日倒计时；发薪日撞周末时自动提前到最近的工作日；本期累计
 - 上班提醒、下班前 N 分钟、下班提醒、收入里程碑、加班警告、休息日提醒、发薪日提醒，每条都能单独开关
 - 免打扰时段
+- **健康提醒**：久坐、护眼（20-20-20）、喝水，间隔各自可调。按"你在电脑前连续待了多久"计时，
+  中途走开超过 5 分钟就重新算；默认关闭
 - 下班、发薪日、里程碑达成时的全屏金币雨
 
 ### 情绪价值
 
 - **心愿单**：看着"今天已经赚到 0.3 台 Switch"，带进度条和预计达成日
 - **等价换算**：今天的工作相当于几杯咖啡、几顿火锅，物品和单价都能改
+- **裸辞倒计时**：填上目标存款、已经攒了多少、每月能存，看看离"随时可以走"还有几个月
 - **语录**：毒鸡汤和鼓励的话定时轮换，可以自己添加
 - **抽一签**：下午犯困的时候用
 - **今日战绩卡**：一键生成图片，保存或分享
@@ -76,7 +82,8 @@ Everything stays on your machine — no account, no telemetry, no network by def
 ### 摸鱼统计
 
 记录前台应用的使用时长，把收入拆成 **搬砖收入 / 摸鱼收入 / 加班收入** 三条线；
-应用排行、每日摸鱼日报、一键切换"现在在搬砖 / 在摸鱼"、CSV 导出。
+应用排行、每日摸鱼日报、一键切换"现在在搬砖 / 在摸鱼"、CSV 导出，
+还有一句"带薪摸鱼 1 小时 10 分，白拿 ¥65，够买 3 杯奶茶"。
 **默认关闭**，且只记录进程名和时长——不截屏、不读取窗口标题和内容、不上传。
 
 ![摸鱼统计](docs/screenshots/panel-monitor.jpg)
@@ -85,6 +92,8 @@ Everything stays on your machine — no account, no telemetry, no network by def
 
 每日收入自动落库，周 / 月汇总（累计收入、平均日薪、满勤天数），月度热力图，近 31 天走势，
 零点后第一次打开时的"昨日账单"，CSV 导出。
+**周报 / 月报**：一个星期、一个月份过完后的第一次打开会自动弹出，和上一期比一比；
+统计页上也能随时查看本周、本月的战报。刚装上（或者从旧版本升级上来）的那一次不会补弹，从下一期开始。
 
 ### 隐私
 
@@ -99,6 +108,13 @@ Everything stays on your machine — no account, no telemetry, no network by def
 
 深色 / 浅色 / 跟随系统，三套配色（默认 / 赛博朋克 / 暗金），图片 / 视频 / 动态渐变背景，
 界面缩放 50%–150%，农历显示。
+
+界面语言有**简体中文**和**English**两种，也可以跟随 Windows 的显示语言（设置 → 系统与备份 → 界面语言）：
+窗口、提醒气泡、托盘菜单、内置语录和签文都会跟着切换，新安装时的默认等价换算物品也按语言给。
+
+| | |
+|---|---|
+| ![English UI](docs/screenshots/float-en.jpg) | ![English menu](docs/screenshots/float-menu-en.jpg) |
 
 | 页面 | |
 |---|---|
@@ -136,8 +152,8 @@ Everything stays on your machine — no account, no telemetry, no network by def
 
 - 社保、公积金与个税（税后到手口径）
 - 真实工资入账（工资条 / 账单导入）
-- 应用内一键升级（目前是检查新版本 + 跳转下载页）
-- 英文 / 繁体中文界面
+- 繁体中文界面
+- 提示音（提醒目前只有气泡，没有声音）
 
 ## 从源码构建
 

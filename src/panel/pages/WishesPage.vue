@@ -11,19 +11,15 @@ import AppModal from '../../components/ui/AppModal.vue'
 import AppNumber from '../../components/ui/AppNumber.vue'
 import AppProgress from '../../components/ui/AppProgress.vue'
 import AppSegmented from '../../components/ui/AppSegmented.vue'
+import FreedomCard from '../../components/FreedomCard.vue'
+import { currentFortunes, type Fortune } from '../../data/fortunes'
 import { t } from '../../i18n'
 import { formatDateShort, formatMoney, uid, weekdayName } from '../../lib/format'
+import { equivalenceParams, pickEquivalence } from '../../lib/stats'
 import { drawShareCard } from '../../lib/shareCard'
 import { useFeedbackStore } from '../../stores/feedback'
 import { useLiveStore } from '../../stores/live'
 import { useSettingsStore } from '../../stores/settings'
-import fortunes from '../../data/fortunes.json'
-
-interface Fortune {
-  level: string
-  title: string
-  text: string
-}
 
 const settings = useSettingsStore()
 const live = useLiveStore()
@@ -123,24 +119,17 @@ function setEquivalent(index: number, patch: Partial<Equivalent>): void {
   })
 }
 
-/** 今天赚的钱最够换的那一件：优先挑已经换得到的、数量最多的 */
-const bestEquivalent = computed(() => {
+/** 今天赚的钱最够换的那一件，连同句子里要填的数量（已取整）、量词和名字 */
+const equivalent = computed(() => {
   const current = snap.value
   if (!current || current.earned <= 0) return null
-  const affordable = current.equivalents.filter((item) => item.count >= 1)
-  const list = affordable.length ? affordable : current.equivalents
-  const best = [...list].sort((a, b) => b.count - a.count)[0]
-  if (!best) return null
-  return {
-    count: best.count >= 10 ? Math.round(best.count) : Math.round(best.count * 10) / 10,
-    unit: best.unit,
-    name: best.name,
-  }
+  const best = pickEquivalence(current.equivalents)
+  return best ? equivalenceParams(best) : null
 })
 
 const equivalentText = computed(() => {
-  const best = bestEquivalent.value
-  return best ? t('float.equivalent', best) : ''
+  const item = equivalent.value
+  return item ? t('float.equivalent', item) : ''
 })
 
 // ─────────────── 抽签 ───────────────
@@ -153,12 +142,17 @@ function drawFortune(): void {
   if (drawing.value) return
   drawing.value = true
   fortune.value = null
+  // 每次抽的时候才取：中途换了界面语言，抽出来的就是新语言的那一份
+  const pick = () => {
+    const pool = currentFortunes()
+    return pool[Math.floor(Math.random() * pool.length)]
+  }
   roller = window.setInterval(() => {
-    rollingTitle.value = fortunes[Math.floor(Math.random() * fortunes.length)].title
+    rollingTitle.value = pick().title
   }, 70)
   window.setTimeout(() => {
     window.clearInterval(roller)
-    fortune.value = fortunes[Math.floor(Math.random() * fortunes.length)]
+    fortune.value = pick()
     drawing.value = false
   }, 900)
 }
@@ -187,7 +181,7 @@ async function makeCard(): Promise<void> {
       progress: current.progress,
       monthText: money(current.monthEarned),
       // 格子上方已经写了"相当于"，这里只写数量和物品
-      equivalentText: bestEquivalent.value ? t('wishes.cardEquivalent', bestEquivalent.value) : '',
+      equivalentText: equivalent.value ? t('wishes.cardEquivalent', equivalent.value) : '',
       quote: current.quote,
     })
     if (!blob) throw new Error(t('wishes.cardFailed'))
@@ -264,6 +258,8 @@ async function saveCard(): Promise<void> {
         <AppBtn v-if="editing" variant="ghost" @click="cancel">{{ t('common.cancel') }}</AppBtn>
       </form>
     </div>
+
+    <FreedomCard />
 
     <div class="card">
       <h3 class="card__title">{{ t('wishes.equivalentsTitle') }}</h3>

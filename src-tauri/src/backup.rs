@@ -10,6 +10,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
 use crate::db::{AppUsage, DayRecord};
+use crate::i18n::{tr, tr_err, trf};
 use crate::settings::Settings;
 
 const MAGIC: &[u8] = b"OXHORSE-BACKUP-1";
@@ -36,7 +37,7 @@ fn derive_key(password: &str, salt: &[u8]) -> Result<[u8; KEY_LEN], String> {
     let mut key = [0u8; KEY_LEN];
     argon
         .hash_password_into(password.as_bytes(), salt, &mut key)
-        .map_err(|e| format!("派生密钥失败: {e}"))?;
+        .map_err(|e| tr_err("error.keyDerive", e))?;
     Ok(key)
 }
 
@@ -56,7 +57,7 @@ pub fn encrypt(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
                 aad: MAGIC,
             },
         )
-        .map_err(|_| "加密失败".to_string())?;
+        .map_err(|_| tr("error.encrypt"))?;
 
     let mut out = Vec::with_capacity(MAGIC.len() + SALT_LEN + NONCE_LEN + ciphertext.len());
     out.extend_from_slice(MAGIC);
@@ -69,7 +70,7 @@ pub fn encrypt(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
 pub fn decrypt(data: &[u8], password: &str) -> Result<Vec<u8>, String> {
     let header = MAGIC.len() + SALT_LEN + NONCE_LEN;
     if data.len() < header + 16 || &data[..MAGIC.len()] != MAGIC {
-        return Err("这不是有效的牛马搭子备份文件".into());
+        return Err(tr("error.backupInvalid"));
     }
     let salt = &data[MAGIC.len()..MAGIC.len() + SALT_LEN];
     let nonce = &data[MAGIC.len() + SALT_LEN..header];
@@ -85,7 +86,7 @@ pub fn decrypt(data: &[u8], password: &str) -> Result<Vec<u8>, String> {
                 aad: MAGIC,
             },
         )
-        .map_err(|_| "密码错误，或文件已损坏".to_string())
+        .map_err(|_| tr("error.backupPassword"))
 }
 
 pub fn export(
@@ -95,7 +96,10 @@ pub fn export(
     password: &str,
 ) -> Result<Vec<u8>, String> {
     if password.chars().count() < MIN_PASSWORD {
-        return Err(format!("密码至少 {MIN_PASSWORD} 位"));
+        return Err(trf(
+            "error.backupPasswordShort",
+            &[("min", &MIN_PASSWORD.to_string())],
+        ));
     }
     let backup = Backup {
         version: 1,
@@ -110,7 +114,7 @@ pub fn export(
 
 pub fn import(data: &[u8], password: &str) -> Result<Backup, String> {
     let plain = decrypt(data, password)?;
-    serde_json::from_slice::<Backup>(&plain).map_err(|e| format!("备份内容无法解析: {e}"))
+    serde_json::from_slice::<Backup>(&plain).map_err(|e| tr_err("error.backupParse", e))
 }
 
 #[cfg(test)]
