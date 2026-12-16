@@ -14,7 +14,7 @@ jobs:
     name: 前端（类型检查 / 单元测试 / 构建）
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: pnpm/action-setup@v4
 
@@ -36,7 +36,7 @@ jobs:
     # 应用只在 Windows 上运行（用到了 Win32 接口），所以必须在 Windows 上检查
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
