@@ -1,11 +1,18 @@
 name: Release
 
-# 推送 v* 标签（例如 v0.1.0）时构建 Windows 安装包和便携版，并发布到 GitHub Releases。
-# 也可以手动触发，用来验证构建流程（手动触发只上传构建产物，不发 Release）。
+# 推送 v* 标签（例如 v0.1.0）时构建 Windows 安装包和便携版，发布到 GitHub Releases，
+# 发布成功之后接着把发行版镜像到 Gitee（下面的 mirror 任务）。
+# 也可以手动触发，用来验证构建流程（手动触发只上传构建产物，不发 Release）；
+# 填了 mirror_tag 的话，构建完会顺带把那个已经发布的标签镜像到 Gitee。
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      mirror_tag:
+        description: '（可选）构建完顺带把这个已发布的标签镜像到 Gitee，例如 v0.4.0；留空只构建'
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -71,7 +78,10 @@ jobs:
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "{0}  {1}" -f $hash, $_.Name
           }
-          $lines | Set-Content -Encoding utf8 dist/SHA256SUMS.txt
+          # 写成 LF 换行、不带 BOM：Linux / macOS 上的 `sha256sum -c` 才认。
+          # Set-Content 在 Windows 上写 CRLF，那边会把文件名末尾的回车当成文件名的一部分，报"找不到文件"
+          $path = Join-Path $PWD 'dist/SHA256SUMS.txt'
+          [IO.File]::WriteAllText($path, (($lines -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
           Get-Content dist/SHA256SUMS.txt
 
       - name: 上传构建产物
@@ -103,3 +113,17 @@ jobs:
             dist/*.zip
             dist/SHA256SUMS.txt
           generate_release_notes: true
+
+  # 发布成功之后，接着把发行版镜像到 Gitee。放在同一个工作流里按顺序执行，而不是监听 release 事件：
+  # 上面的 Release 是用 GITHUB_TOKEN 发布的，它触发的事件不会再启动别的工作流。
+  mirror:
+    name: 镜像发行版到 Gitee
+    needs: build
+    # 推标签时自动跑；手动触发时只有填了 mirror_tag 才跑（用来补传某个版本，或验证这条链路）
+    if: startsWith(github.ref, 'refs/tags/') || inputs.mirror_tag != ''
+    uses: ./.github/workflows/sync-gitee-release.yml
+    with:
+      tag: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.mirror_tag }}
+    permissions:
+      contents: read
+    secrets: inherit
