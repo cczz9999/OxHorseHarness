@@ -30,12 +30,12 @@
     "vue": "^3.5.47"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0",
-    "@types/node": "^22.20.7",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",
-    "lucide": "^1.89.0",
-    "typescript": "~6.0.3",
-    "vite": "^8.4.2",
+    "lucide": "^1.91.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.3",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.4.1"
   }
